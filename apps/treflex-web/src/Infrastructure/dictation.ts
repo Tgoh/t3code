@@ -1,8 +1,10 @@
 import {
+  type MicrophoneEntry,
   openSpeechStream,
   throwIfVoiceTranscriptionAborted,
   VoiceInputController,
   voiceInputBlocksSubmission,
+  type VoiceDraftSnapshot,
   type VoiceInputFailure,
   type VoiceInputPhase,
   type VoiceInputState,
@@ -20,6 +22,9 @@ import {
   EnvironmentSpeechModels,
   EnvironmentSpeechStatus,
   SPEECH_STREAM_PATH,
+  type SpeechAcceleration,
+  type SpeechModelUnloadTimeout,
+  type SpeechPostProcessingOptions,
   type SpeechStreamText,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
@@ -33,7 +38,8 @@ import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import { ATTACH_RECORDING_EVENT, type IAttachRecording } from "../composerFocus";
-import { serverFailure, serverFetch } from "./serverError";
+import { chooseMicrophone, requestMicrophone } from "./microphones";
+import { isServerError, serverFailure, serverFetch } from "./serverError";
 import { type Wire, wireCodec } from "./wire";
 import workletUrl from "./speech/pcmWorklet.ts?worker&url";
 
@@ -50,14 +56,34 @@ export interface ITranscript {
   Locale: string;
 }
 
-/** What in a thread a transcript goes into, when it isn't the message box. */
-export type IDictationField =
+/** A text field in a thread. */
+export type IThreadField =
   | { Kind: "answer"; RequestId: string; QuestionId: string }
   | { Kind: "diffNote" | "fileNote"; NoteId: string };
+
+/** A comment box on an issue or a pull request, which needn't be in a thread. */
+export interface IPanelField {
+  Kind: "issueComment" | "pullComment" | "pullReview" | "reply" | "lineComment";
+  PanelId: string;
+  /** Which conversation a reply is in, or the lines a comment is on; empty for the others. */
+  Part: string;
+  ProjectId: string;
+  /** Names the issue or pull request while its box is off screen. */
+  Title: string;
+}
+
+/** What a transcript goes into, when it isn't the message box. */
+export type IDictationField = IThreadField | IPanelField;
+
+export const isPanelField = (field: IDictationField): field is IPanelField => "PanelId" in field;
+
+/** Stands in for the thread of an `IPanelField`; null would say nothing is recording. */
+export const NO_THREAD = "";
 
 /** Names a draft that can be dictated into; without a `field` it's the thread's message. */
 export function draftOwner(threadId: string, field?: IDictationField | null): string {
   if (field == null) return threadId;
+  if (isPanelField(field)) return JSON.stringify([field.Kind, field.PanelId, field.Part]);
   const name = field.Kind === "answer" ? [field.RequestId, field.QuestionId] : [field.NoteId];
   return JSON.stringify([threadId, field.Kind, ...name]);
 }
@@ -68,10 +94,17 @@ export interface IDictationRequest {
   Draft: IDictationDraft;
   Options: SpeechTranscriptionOptions;
   Streaming: boolean;
+  /** Microphones in order of preference; without any, the system's default records. */
+  Microphones?: readonly MicrophoneEntry[] | undefined;
+  /** Has a model clean up the transcript, which sends it and the text around the caret there. */
+  Cleanup?: SpeechPostProcessingOptions | undefined;
 }
 
 /** A recording that is attached to the draft rather than transcribed. */
-export type IRecordingRequest = Pick<IDictationRequest, "ThreadId" | "Field" | "Draft">;
+export type IRecordingRequest = Pick<
+  IDictationRequest,
+  "ThreadId" | "Field" | "Draft" | "Microphones"
+>;
 
 export type IDictationMessage =
   | {
@@ -88,7 +121,9 @@ export type IDictationMessage =
       Spoken: ITranscript;
     }
   /** The recording is in the draft's attachments. */
-  | { Kind: "attached"; ThreadId: string };
+  | { Kind: "attached"; ThreadId: string }
+  /** Cleanup failed, so the transcript goes in as it was heard. */
+  | { Kind: "uncleaned"; Reason: string | null };
 
 /** What the recording composer reads many times a second, kept out of state. */
 export interface IDictationLive {
@@ -109,6 +144,10 @@ declare module "treflex" {
         edit(threadId: string, draft: IDictationDraft, field?: IDictationField): void;
         stop(): void;
         cancel(): void;
+        /** Puts the transcript in as it was heard, without waiting for its cleanup. */
+        skipCleanup(): void;
+        /** Keeps a transcript that isn't being cleaned up yet from being sent for it. */
+        forbidCleanup(): void;
       };
       value: IDictationLive;
     };
@@ -137,15 +176,60 @@ export const voiceStatusImpl = implementation(
     encodeStatus(await voiceStatus({ signal: action?.signal ?? null })) as EnvironmentSpeechStatus,
 );
 
-async function voiceJson<T>(path: string, init: RequestInit): Promise<T> {
+export type IVoiceEngineCommand =
+  | { Command: "acceleration"; Value: SpeechAcceleration }
+  | { Command: "unloadTimeout"; Value: SpeechModelUnloadTimeout }
+  | { Command: "unload" };
+
+interface IVoiceEngineEffect extends Effect {
+  $Type: "voiceEngine";
+  Do: IVoiceEngineCommand;
+}
+
+/** Changes how the server runs its transcription model. Answers with the status after it. */
+export const voiceEngineEffect = defineEffect<IVoiceEngineEffect, EnvironmentSpeechStatus>(
+  "voiceEngine",
+);
+
+const voicePost = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+async function runEngineCommand(command: IVoiceEngineCommand) {
+  switch (command.Command) {
+    case "acceleration":
+      return decodeStatus(
+        await voiceJson("/api/voice/acceleration", voicePost({ acceleration: command.Value })),
+      );
+    case "unloadTimeout":
+      return decodeStatus(
+        await voiceJson("/api/voice/model-unload-timeout", voicePost({ timeout: command.Value })),
+      );
+    case "unload":
+      await voiceRequest("/api/voice/models/unload", { method: "POST" });
+      return voiceStatus({});
+  }
+}
+
+export const voiceEngineImpl = implementation(
+  voiceEngineEffect,
+  async ({ Do }) => encodeStatus(await runEngineCommand(Do)) as EnvironmentSpeechStatus,
+);
+
+async function voiceRequest(path: string, init: RequestInit): Promise<Response> {
   const response = await serverFetch(path, { ...init, redirect: "error" });
   if (!response.ok) {
     throw serverFailure(
       voiceFailureMessage(response.status, await response.json().catch(() => null)),
     );
   }
-  return (await response.json()) as T;
+  return response;
 }
+
+const voiceJson = async <T>(path: string, init: RequestInit): Promise<T> =>
+  (await (await voiceRequest(path, init)).json()) as T;
 
 interface IVoicePrewarmEffect extends Effect {
   $Type: "voicePrewarm";
@@ -209,7 +293,7 @@ export const voiceModelsEffect = defineEffect<IVoiceModelsEffect, IVoiceModel[]>
 
 export const voiceModelsImpl = implementation(voiceModelsEffect, async (_effect, action) =>
   modelList(
-    await voiceJson<unknown>("/api/voice/models", {
+    await voiceJson("/api/voice/models", {
       signal: action?.signal ?? null,
     }),
   ),
@@ -234,11 +318,10 @@ export const voiceModelCommandEffect = defineEffect<
 >("voiceModelCommand");
 
 export const voiceModelCommandImpl = implementation(voiceModelCommandEffect, async (effect) => {
-  const body = await voiceJson<unknown>(`/api/voice/models/${effect.Command}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ modelId: effect.ModelId }),
-  });
+  const body = await voiceJson<unknown>(
+    `/api/voice/models/${effect.Command}`,
+    voicePost({ modelId: effect.ModelId }),
+  );
   return {
     Models: modelList(body),
     Cancelled: (body as { cancelled?: unknown } | null)?.cancelled === true,
@@ -250,6 +333,7 @@ const modelList = (catalog: unknown) =>
 
 export interface IDictationHooks {
   request(): IDictationRequest | null;
+  microphones(): readonly MicrophoneEntry[] | undefined;
   onLevel(level: number): void;
   onText(text: SpeechStreamText): void;
   onError(failure: VoiceInputFailure): void;
@@ -262,6 +346,28 @@ export interface IDictationPlatform {
   deleteRecording(uri: string): void;
   /** Adds what was recorded to the thread's draft. */
   attachRecording(threadId: string, uri: string, signal: AbortSignal): Promise<void>;
+  cleanUp(
+    transcript: string,
+    draft: IDictationDraft,
+    options: SpeechPostProcessingOptions,
+    signal: AbortSignal,
+  ): Promise<string>;
+}
+
+const CLEANUP_CONTEXT = 1_024;
+
+// Follows cleanupContext in apps/web/src/speech/voiceInputSession.ts.
+/** The draft near its caret or selection, which is all of it that a cleanup sends. */
+function nearCaret({ text, selection }: VoiceDraftSnapshot): IDictationDraft {
+  const start = Math.max(0, Math.min(selection.start, text.length));
+  const end = Math.max(start, Math.min(selection.end, text.length));
+  const before = text.slice(Math.max(0, start - CLEANUP_CONTEXT), start);
+  const selected = text.slice(start, Math.min(end, start + CLEANUP_CONTEXT));
+  return {
+    Text: before + selected + text.slice(end, end + CLEANUP_CONTEXT),
+    Start: before.length,
+    End: before.length + selected.length,
+  };
 }
 
 /**
@@ -290,6 +396,7 @@ export function createDictation(
   let prepared: PreparedVoiceTranscription | null = null;
   const platform = makePlatform({
     request: transcribed,
+    microphones: () => request?.Microphones,
     onLevel: (next) => publish({ level: next }),
     onText: (text) => {
       if (!disposed) publish({ preview: text });
@@ -316,6 +423,16 @@ export function createDictation(
     configureRecording: async () => undefined,
     releaseRecording: async () => platform.cancelRecording(),
     deleteRecording: platform.deleteRecording,
+    postProcess: (transcript, { signal, draft }) => {
+      const cleanup = transcribed()?.Cleanup;
+      return cleanup === undefined
+        ? null
+        : platform.cleanUp(transcript, nearCaret(draft), cleanup, signal);
+    },
+    onPostProcessingError: (error) => {
+      if (!disposed)
+        emit({ Kind: "uncleaned", Reason: isServerError(error) ? error.message : null });
+    },
     // The composer stays editable while recording and reports each edit, so this is the live draft.
     readDraft: () => {
       if (request === null) return null;
@@ -383,6 +500,10 @@ export function createDictation(
     },
     stop: () => controller.stop(),
     cancel: () => controller.cancel(),
+    skipCleanup: () => controller.skipPostProcessing(),
+    forbidCleanup() {
+      if (request !== null && "Cleanup" in request) request = { ...request, Cleanup: undefined };
+    },
     dispose() {
       controller.dispose();
       disposed = true;
@@ -392,16 +513,6 @@ export function createDictation(
 }
 
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
-
-// Follows requestMicrophone in apps/web/src/speech/requestMicrophone.ts, on the default input.
-async function requestMicrophone(signal: AbortSignal): Promise<MediaStream> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  if (signal.aborted) {
-    stream.getTracks().forEach((track) => track.stop());
-    signal.throwIfAborted();
-  }
-  return stream;
-}
 
 // iOS can leave a context created outside a tap suspended; a capture that never starts says so.
 async function resumeContext(context: AudioContext) {
@@ -605,17 +716,20 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
       const captured = await new Promise<MediaStream>((resolve, reject) => {
         const onAbort = () => reject(captureSignal.reason);
         captureSignal.addEventListener("abort", onAbort, { once: true });
-        requestMicrophone(captureSignal).then(
-          (media) => {
-            captureSignal.removeEventListener("abort", onAbort);
-            if (captureSignal.aborted) media.getTracks().forEach((track) => track.stop());
-            else resolve(media);
-          },
-          (error: unknown) => {
-            captureSignal.removeEventListener("abort", onAbort);
-            reject(error);
-          },
-        );
+        const opening = chooseMicrophone(hooks.microphones());
+        opening
+          .then((id) => requestMicrophone(id, captureSignal))
+          .then(
+            (media) => {
+              captureSignal.removeEventListener("abort", onAbort);
+              if (captureSignal.aborted) media.getTracks().forEach((track) => track.stop());
+              else resolve(media);
+            },
+            (error: unknown) => {
+              captureSignal.removeEventListener("abort", onAbort);
+              reject(error);
+            },
+          );
       });
       stream = captured;
       try {
@@ -728,6 +842,18 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
       if (recordingUri === uri) recordingUri = null;
     },
     attachRecording,
+    cleanUp: async (transcript, draft, options, signal) => {
+      const body = {
+        options,
+        transcript,
+        draft: { text: draft.Text, selection: { start: draft.Start, end: draft.End } },
+      };
+      const cleaned = await voiceJson<{ text: string }>("/api/voice/post-process", {
+        ...voicePost(body),
+        signal,
+      });
+      return cleaned.text;
+    },
     transcriber: {
       // Returns at once, so the microphone prompt opens while the destination is still read.
       prepare: async (options) => {
@@ -803,6 +929,8 @@ export const dictation: ResourceImplementation<"dictation"> = (_params, r) => {
     edit: (_ctx, threadId, draft, field) => session.edit(threadId, draft, field),
     stop: () => void session.stop(),
     cancel: () => session.cancel(),
+    skipCleanup: () => session.skipCleanup(),
+    forbidCleanup: () => session.forbidCleanup(),
   });
   r.expose(session.live);
   r.signal.addEventListener("abort", () => session.dispose());

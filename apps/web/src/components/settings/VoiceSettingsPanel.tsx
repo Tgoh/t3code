@@ -9,12 +9,16 @@ import {
   getEnvironmentSpeechModels,
   getEnvironmentSpeechStatus,
   linkEnvironmentSpeechModels,
+  microphoneOrder,
+  preferredMicrophoneId,
+  rememberMicrophones,
   removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
   speechModelDownloadErrorDetail,
   unloadEnvironmentSpeechModel,
   updateEnvironmentSpeechAcceleration,
   updateEnvironmentSpeechModelUnloadTimeout,
+  type BrowserMicrophone,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
@@ -68,16 +72,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { supportsAppleSpeechLocale, useAppleSpeechLocales } from "../../speech/appleSpeech";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import {
-  listAudioInputs,
-  updateMicrophoneOrder,
-  type BrowserMicrophone,
-} from "../../speech/browserMicrophones";
-import {
-  microphoneOrder,
-  preferredMicrophoneId,
-  rememberMicrophones,
-} from "../../speech/microphoneOrder";
+import { listAudioInputs, updateMicrophoneOrder } from "../../speech/browserMicrophones";
 import { preferredSpeechLanguages } from "../../speech/preferredSpeechLanguages";
 import {
   chooseAudioDestination,

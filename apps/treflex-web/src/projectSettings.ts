@@ -7,6 +7,7 @@ import type {
   ProjectId,
   ProjectScript,
   ServerSettings,
+  SpeechCustomWords,
   ThreadEnvMode,
 } from "@t3tools/contracts";
 import {
@@ -27,6 +28,7 @@ export interface IProjectOverrides {
   defaultModelSelection: IWireModelSelection;
   defaultThreadEnvMode: ThreadEnvMode;
   defaultProjectScripts: readonly ProjectScript[];
+  speechProjectCustomWords: SpeechCustomWords;
 }
 
 export type IGroupingMode = IWireClientSettings["sidebarProjectGroupingMode"];
@@ -69,6 +71,17 @@ export const projectWorkspace = (
   project: IWireProject,
   fileMode: ThreadEnvMode | null,
 ): ThreadEnvMode => resolved(config, project, fileMode).settings.defaultThreadEnvMode;
+
+/** The words everyone who dictates in a project shares: its own, or the server's until it has some. */
+export const sharedWords = (
+  config: IWireServerConfig | null,
+  project: IWireProject | undefined,
+): SpeechCustomWords => {
+  if (config === null) return [];
+  return project === undefined
+    ? config.settings.speechProjectCustomWords
+    : resolved(config, project).settings.speechProjectCustomWords;
+};
 
 /** Saves the project's own value, or with undefined goes back to the environment's. */
 export function projectOverridePatch<K extends keyof IProjectOverrides>(

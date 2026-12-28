@@ -37,8 +37,10 @@ import {
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
 import { openDevicePicker } from "./DeviceTabs";
-import Dictation from "./Dictation";
+import Dictation, { releaseDictation } from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
+import { DICTATES } from "./dictationPresence";
+import { holdDictation } from "./dictationShortcut";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
 import { saveFiles } from "./FileDrafts";
@@ -480,8 +482,17 @@ const EnvironmentViewBody = () => {
         return true;
       }
       case "composer.dictation":
-        if (document.querySelector(COMPOSER_SELECTOR) === null) return false;
+        if (
+          document.querySelector(COMPOSER_SELECTOR) === null &&
+          !document.activeElement?.closest(DICTATES)
+        )
+          return false;
         window.dispatchEvent(new Event(TOGGLE_DICTATION_EVENT));
+        holdDictation(
+          event,
+          environmentState().Local.Preferences.DictationShortcut ?? "toggle",
+          () => void dispatch(releaseDictation, environmentState().Local.Dictation),
+        );
         return true;
       case "thread.rename":
         renameThread();
@@ -510,6 +521,7 @@ const EnvironmentViewBody = () => {
         return true;
       }
       case "thread.toggleRead":
+      case "chat.find":
         return !overlays.open() && runConversationCommand(command);
       case "thread.previousTurn":
       case "thread.nextTurn":

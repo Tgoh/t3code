@@ -76,6 +76,7 @@ import {
   rewindImpl,
   searchContentsImpl,
   searchEntriesImpl,
+  searchThreadImpl,
   searchThreadsImpl,
   olderSettledImpl,
   threadFamilyImpl,
@@ -98,6 +99,7 @@ import { storeChangedFilesImpl, storedChangedFilesImpl } from "./Infrastructure/
 import { delayImpl } from "./Infrastructure/delay";
 import {
   dictation,
+  voiceEngineImpl,
   voiceModelCommandImpl,
   voiceModelsImpl,
   voicePrewarmImpl,
@@ -251,6 +253,7 @@ runtime.registerImplementation(searchContentsImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(modeLimitsImpl);
+runtime.registerImplementation(searchThreadImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(olderSettledImpl);
 runtime.registerImplementation(threadFamilyImpl);
@@ -391,6 +394,7 @@ runtime.registerResourceType("terminalList", terminalList);
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
 runtime.registerImplementation(voiceStatusImpl);
+runtime.registerImplementation(voiceEngineImpl);
 runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);

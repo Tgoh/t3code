@@ -1,4 +1,3 @@
-import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import {
   action,
   type ActionGenerator,
@@ -9,11 +8,13 @@ import {
 } from "treflex";
 
 import { cancelDictation, type IFieldSubmit, recording, startDictation } from "./Dictation";
+import { landedText } from "./dictationText";
 import { finishDiffNote, writeDiffNote } from "./DiffNotes";
 import type { IEnvironment } from "./Environment";
 import { finishNote, writeNote } from "./FileNotes";
-import type { IDictationField, ITranscript } from "./Infrastructure/dictation";
+import { isPanelField, type IThreadField, type ITranscript } from "./Infrastructure/dictation";
 import { pendingQuestionIds, requestItems } from "./OpenThread";
+import { panelText } from "./PanelDictation";
 import { type IQuestion, seededDrafts } from "./questions";
 import { diffOf } from "./RightPanel";
 import {
@@ -24,7 +25,7 @@ import {
   setQuestionIndex,
 } from "./ThreadSession";
 
-type IAnswerField = Extract<IDictationField, { Kind: "answer" }>;
+type IAnswerField = Extract<IThreadField, { Kind: "answer" }>;
 
 const noted = (session: IThreadSession, noteId: string) =>
   filePanels(session).find((panel) => panel.Note?.Id === noteId);
@@ -56,7 +57,7 @@ const answerable = ({ RequestId, QuestionId }: IAnswerField) =>
   };
 
 /** What's in a field that's dictated into; null once it's gone. */
-export const fieldText = (field: IDictationField) =>
+export const fieldText = (field: IThreadField) =>
   function* fieldText(draft: IThreadSession): SelectorGenerator<string | null> {
     switch (field.Kind) {
       case "answer": {
@@ -91,53 +92,51 @@ export const retryDictation = action(function* retryDictation(
   draft: IEnvironment,
 ): ActionGenerator {
   const { ThreadId, Field } = yield* select(recording, draft.Local.Dictation);
-  const session = ThreadId === null ? undefined : draft.Local.ThreadSessions[ThreadId];
-  if (session === undefined) return;
-  const text = Field === null ? session.Draft : yield* select(fieldText(Field), session);
+  if (ThreadId === null) return;
+  let text: string | null;
+  if (Field !== null && isPanelField(Field)) text = panelText(draft, Field);
+  else {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session === undefined) return;
+    text = Field === null ? session.Draft : yield* select(fieldText(Field), session);
+  }
   if (text === null) {
     yield* handOff(cancelDictation(draft.Local.Dictation));
     return;
   }
   const at = { Text: text, Start: text.length, End: text.length };
-  yield* handOff(startDictation(draft, session.ThreadId, at, Field && { ...Field }));
+  yield* handOff(startDictation(draft, ThreadId, at, Field && { ...Field }));
 });
 
 /** Puts a transcript in its field, then submits the field if that was waiting for it. */
 export const applyFieldTranscript = action(
   function* applyFieldTranscript(
     draft: IThreadSession,
-    field: IDictationField,
-    { Captured, Transcript, Locale }: ITranscript,
+    field: IThreadField,
+    spoken: ITranscript,
     submit: IFieldSubmit | null,
   ): ActionGenerator {
     const held = yield* select(fieldText(field), draft);
-    if (held === null) return;
-    const ownerKey = "field";
-    const landed = resolveTranscriptCommit(
-      { ownerKey, text: Captured.Text, selection: { start: Captured.Start, end: Captured.End } },
-      { ownerKey, text: held, selection: { start: held.length, end: held.length } },
-      Transcript,
-      Locale,
-    );
-    if (landed.kind !== "commit") return;
+    const text = held === null ? null : landedText(held, spoken);
+    if (text === null) return;
     if (field.Kind === "answer") {
       const asked = yield* select(answerable(field), draft);
       if (asked === null) return;
-      yield* setQuestionCustomAnswer(draft, field.RequestId, asked.Question, landed.text);
+      yield* setQuestionCustomAnswer(draft, field.RequestId, asked.Question, text);
       const shown = asked.Questions[draft.QuestionIndex[field.RequestId] ?? 0];
       if (submit?.Kind === "answer" && shown?.id === field.QuestionId)
         yield* advanceQuestion(draft, field.RequestId, asked.Questions, submit.BlockedIds);
     } else if (field.Kind === "diffNote") {
       const panel = notedDiff(draft, field.NoteId);
       if (panel === null) return;
-      yield* writeDiffNote(panel, landed.text);
-      if (submit?.Kind === "diffNote") yield* finishDiffNote(draft, submit.Record, landed.text);
+      yield* writeDiffNote(panel, text);
+      if (submit?.Kind === "diffNote") yield* finishDiffNote(draft, submit.Record, text);
     } else {
       const panel = noted(draft, field.NoteId);
       if (panel === undefined) return;
-      yield* writeNote(draft, panel.$Id, landed.text);
+      yield* writeNote(draft, panel.$Id, text);
       if (submit?.Kind === "fileNote")
-        yield* finishNote(draft, panel.$Id, landed.text.trim(), submit.Contents);
+        yield* finishNote(draft, panel.$Id, text.trim(), submit.Contents);
     }
   },
   { redactArgs: true },

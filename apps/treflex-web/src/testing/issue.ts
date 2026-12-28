@@ -7,7 +7,11 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 };
-window.matchMedia ??= (() => ({ matches: false })) as never;
+window.matchMedia ??= (() => ({
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+})) as never;
 
 export const ISSUE_REFERENCE = {
   ProjectId: thread().projectId as string,

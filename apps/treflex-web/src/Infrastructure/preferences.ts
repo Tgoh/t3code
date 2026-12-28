@@ -6,7 +6,7 @@ import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import type { PullRequestMergeMethod } from "@t3tools/contracts";
+import type { PullRequestMergeMethod, VoiceShortcutMode } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
@@ -44,6 +44,10 @@ export interface IPreferences {
   VoiceDestination: IVoiceDestination;
   /** A recording is attached rather than transcribed where the model takes audio; null until asked. */
   RawAudio: boolean | null;
+  /** Set while transcripts may go to a model for cleanup, to an id made when that was turned on. */
+  CleanupGrant: string | null;
+  /** How the dictation shortcut ends a recording; null until chosen, which toggles. */
+  DictationShortcut: VoiceShortcutMode | null;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
   /** As `RenderMarkdown`, for the dialog a chat's file link opens. */
@@ -141,6 +145,8 @@ const KEYS = {
   DetailsOpen: "reflex-web:details-open",
   VoiceDestination: "reflex-web:voice-destination",
   RawAudio: "t3code:voice-raw-audio:v1",
+  CleanupGrant: "t3code:voice-cleanup-grant:v1",
+  DictationShortcut: "reflex-web:dictation-shortcut",
   SeparateFonts: "t3code:typography-advanced",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
@@ -216,6 +222,11 @@ const storedWidth = (held: unknown): number | null =>
 const voiceDestination = (held: unknown): IVoiceDestination =>
   held === "server" || held === "off" ? held : null;
 
+const grant = (held: unknown): string | null => (typeof held === "string" ? held : null);
+
+const shortcutMode = (held: unknown): VoiceShortcutMode | null =>
+  held === "auto" || held === "hold" || held === "toggle" ? held : null;
+
 const answered = (held: unknown): boolean | null => (typeof held === "boolean" ? held : null);
 
 const diffScope = (held: unknown): IDiffDefaultScope =>
@@ -254,6 +265,8 @@ export function readPreferences(): IPreferences {
     },
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
     RawAudio: answered(readJson(KEYS.RawAudio)),
+    CleanupGrant: grant(readJson(KEYS.CleanupGrant)),
+    DictationShortcut: shortcutMode(readJson(KEYS.DictationShortcut)),
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,

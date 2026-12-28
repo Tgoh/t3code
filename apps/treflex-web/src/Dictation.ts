@@ -1,5 +1,16 @@
-import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import type { ReviewCommentContextRecord, SpeechTranscriptionOptions } from "@t3tools/contracts";
+import {
+  type MicrophoneEntry,
+  microphoneOrder,
+  type VoiceInputPhase,
+  type VoiceInputState,
+} from "@t3tools/client-runtime/voice-input";
+import type {
+  EnvironmentSpeechStatus,
+  PullRequestReviewVerdict,
+  ReviewCommentContextRecord,
+  SpeechPostProcessingOptions,
+  SpeechTranscriptionOptions,
+} from "@t3tools/contracts";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import {
   type ActionGenerator,
@@ -31,6 +42,7 @@ import {
   type IDictationDraft,
   type IDictationField,
   type IDictationMessage,
+  isPanelField,
   type ITranscript,
   type IVoiceModel,
   voiceModelsEffect,
@@ -42,6 +54,7 @@ import { setPreferences } from "./Preferences";
 import { storedClientSettingsEffect } from "./Infrastructure/settings";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
+import { sharedWords } from "./projectSettings";
 import { openView } from "./Settings";
 import {
   effectiveModel,
@@ -79,10 +92,12 @@ declare module "treflex" {
 
 export interface IDictation extends Entity<IDictation> {
   Models: IVoiceModel[] | null;
+  /** How the server transcribes, as Voice settings last read it. */
+  Status: EnvironmentSpeechStatus | null;
 }
 
 export function getDefaultDictation(): Omit<IDictation, "$Id"> {
-  return { Models: null };
+  return { Models: null, Status: null };
 }
 
 /** What a question's answer or a comment needs to be sent, as it was when that was asked for. */
@@ -90,12 +105,21 @@ export type IFieldSubmit =
   /** `BlockedIds` are the questions that can't be answered yet. */
   | { Kind: "answer"; BlockedIds: string[] }
   | { Kind: "diffNote"; Record: ReviewCommentContextRecord }
-  | { Kind: "fileNote"; Contents: string };
+  | { Kind: "fileNote"; Contents: string }
+  | { Kind: "issueComment" }
+  | { Kind: "pullComment"; After: "close" | "reopen" | null }
+  | { Kind: "pullReview"; Verdict: PullRequestReviewVerdict }
+  | { Kind: "reply" }
+  /** `Id` is the comment's in the review it's added to. */
+  | { Kind: "lineComment"; Id: string };
 
 export interface IRecording {
-  /** The thread whose draft the recording goes into, whichever thread is on screen. */
+  /**
+   * The thread whose draft the recording goes into, whichever thread is on screen, or `NO_THREAD`.
+   * Null while there's no recording.
+   */
   ThreadId: string | null;
-  /** What it goes into in that thread; null is the message box. */
+  /** What it goes into; null is the thread's message box. */
   Field: IDictationField | null;
   StartId: string | null;
   Phase: VoiceInputPhase;
@@ -113,6 +137,8 @@ export interface IRecording {
   HoldError: boolean;
   /** The recording itself goes into the draft, rather than its transcript. */
   Attaches: boolean;
+  /** The held shortcut was let go before the microphone opened, so it stops once it does. */
+  Released: boolean;
 }
 
 const IDLE: IRecording = {
@@ -129,6 +155,7 @@ const IDLE: IRecording = {
   FieldSubmit: null,
   HoldError: false,
   Attaches: false,
+  Released: false,
 };
 
 // A restore can't reopen a live microphone.
@@ -185,34 +212,50 @@ function* fail(
   });
 }
 
-function* recordingOptions(
-  draft: IEnvironment,
-  threadId: string,
-): ActionGenerator<{ Options: SpeechTranscriptionOptions; Streaming: boolean }> {
+/** The saved order of microphones, or undefined where the system's default is all it holds. */
+function* microphones(draft: IEnvironment): ActionGenerator<MicrophoneEntry[] | undefined> {
   const settings = draft.Local.ClientSettings ?? (yield* storedClientSettingsEffect());
-  const projectId = threadProjectId(
-    draft.Replica,
-    threadId,
-    draft.Local.ThreadSessions[threadId]?.NewThreadProjectId,
-  );
-  const projectName =
-    projectId === null ? "" : (draft.Replica.Shell.Projects[projectId]?.title ?? "");
+  const order = microphoneOrder(settings);
+  return order.length > 1 ? plain([...order]) : undefined;
+}
+
+// Follows getTranscriptionOptions in apps/web/src/speech/voiceInputSession.ts.
+function* recordingOptions(draft: IEnvironment, threadId: string, field: IDictationField | null) {
+  const settings = draft.Local.ClientSettings ?? (yield* storedClientSettingsEffect());
+  const projectId =
+    field !== null && isPanelField(field)
+      ? field.ProjectId
+      : threadProjectId(
+          draft.Replica,
+          threadId,
+          draft.Local.ThreadSessions[threadId]?.NewThreadProjectId,
+        );
+  const project = projectId === null ? undefined : draft.Replica.Shell.Projects[projectId];
+  const cleansUp = draft.Local.Preferences.CleanupGrant !== null;
+  const cue = cleansUp ? settings.speechCorrectionWord.trim() : "";
   const { speechCustomWords, speechHints } = resolveSpeechVocabulary({
     personal: settings.speechCustomWords,
-    project: [],
-    hints: [projectName],
+    project: sharedWords(draft.Replica.Config ?? null, project),
+    hints: [cue, project?.title ?? ""],
   });
-  return {
-    Options: {
-      speechLanguage: settings.speechLanguage,
-      speechTranslateToEnglish: settings.speechTranslateToEnglish,
-      speechCustomWords,
-      ...(speechHints.length > 0 ? { speechHints } : {}),
-      speechRemoveFillerWords: settings.speechRemoveFillerWords,
-      speechSilenceFiltering: settings.speechSilenceFiltering,
-    },
-    Streaming: settings.speechStreaming,
+  const spokenCue = cue === "" ? {} : { speechCorrectionWord: cue };
+  const Options: SpeechTranscriptionOptions = {
+    speechLanguage: settings.speechLanguage,
+    speechTranslateToEnglish: settings.speechTranslateToEnglish,
+    speechCustomWords,
+    ...(speechHints.length > 0 ? { speechHints } : {}),
+    speechRemoveFillerWords: settings.speechRemoveFillerWords,
+    ...spokenCue,
+    speechSilenceFiltering: settings.speechSilenceFiltering,
   };
+  const Cleanup: SpeechPostProcessingOptions | undefined = cleansUp
+    ? {
+        speechCustomWords,
+        speechPostProcessingPrompt: settings.speechPostProcessingPrompt,
+        ...spokenCue,
+      }
+    : undefined;
+  return plain({ Options, Cleanup, Streaming: settings.speechStreaming });
 }
 
 // Follows acceptsAudio in apps/web/src/components/chat/ChatComposer.tsx.
@@ -246,6 +289,7 @@ export const startDictation = action(function* startDictation(
     yield* resource(draft.Local.Dictation, "Voice/Dictation").record({
       ThreadId: threadId,
       Draft: text,
+      Microphones: yield* microphones(draft),
     });
     return;
   }
@@ -305,11 +349,12 @@ export const startDictation = action(function* startDictation(
     yield* fail(dictation, threadId, field, MISSING_MODEL, "settings");
     return;
   }
-  const options = yield* recordingOptions(draft, threadId);
+  const options = yield* recordingOptions(draft, threadId, field);
   yield* resource(dictation, "Voice/Dictation").start({
     ThreadId: threadId,
     Field: field ?? undefined,
     Draft: text,
+    Microphones: yield* microphones(draft),
     ...options,
   });
 });
@@ -347,6 +392,15 @@ export const editDictation = action(function* editDictation(
 export const stopDictation = action(function* stopDictation(draft: IDictation): ActionGenerator {
   if ((yield* recordingMark(draft)).Phase === "recording")
     yield* resource(draft, "Voice/Dictation").stop();
+});
+
+/** Ends the recording a held shortcut began, once the key is let go. */
+export const releaseDictation = action(function* releaseDictation(
+  draft: IDictation,
+): ActionGenerator {
+  const state = yield* recordingMark(draft);
+  if (state.Phase === "preparing") state.Released = true;
+  else if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
 });
 
 export const cancelDictation = action(function* cancelDictation(
@@ -412,6 +466,20 @@ export const setRawAudio = action(function* setRawAudio(
     yield* cancelDictation(draft.Local.Dictation);
 });
 
+/** Turning cleanup off stops a transcript that hasn't been sent for it yet, as in stock. */
+export const setCleanup = action(function* setCleanup(
+  draft: IEnvironment,
+  on: boolean,
+): ActionGenerator {
+  yield* setPreferences(draft, { CleanupGrant: on ? yield* generateGuid() : null });
+  if (!on) yield* resource(draft.Local.Dictation, "Voice/Dictation").forbidCleanup();
+});
+
+export const skipCleanup = action(function* skipCleanup(draft: IDictation): ActionGenerator {
+  if ((yield* recordingMark(draft)).Phase === "post-processing")
+    yield* resource(draft, "Voice/Dictation").skipCleanup();
+});
+
 /** A deleted thread's recording has nowhere to go. */
 export function* dropDictation(draft: IDictation, threadId: string): ActionGenerator {
   if ((yield* recordingMark(draft)).ThreadId === threadId) yield* cancelDictation(draft);
@@ -468,6 +536,15 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     });
     return;
   }
+  if (message.Kind === "uncleaned") {
+    const added = "The original transcript was added.";
+    yield* toast({
+      Kind: "warning",
+      Title: "Transcript cleanup failed",
+      Description: message.Reason === null ? added : `${message.Reason} ${added}`,
+    });
+    return;
+  }
   if (message.Kind === "attached") {
     const mode = state.SubmitMode;
     if (mode === null) return;
@@ -499,6 +576,9 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     Attaches: message.Phase !== "idle" && state.Attaches,
     SubmitMode: message.Phase === "idle" || message.Phase === "error" ? null : state.SubmitMode,
   });
+  if (message.Phase === "preparing" || !state.Released) return;
+  state.Released = false;
+  if (message.Phase === "recording") yield* handOff(stopDictation(draft));
 }
 
 export default createProvider<IDictation>("Dictation");

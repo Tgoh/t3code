@@ -412,3 +412,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** an email, address or key is covered only once enough of it has arrived to match, so its first part shows while a reply streams. Desktop notifications show thread titles and messages uncovered. This server's own web address, such as a private network name, matches no pattern and isn't marked.
 - **Status:** read in the code; not reproduced in stock.
 - **Treflex:** fixed in ours: unfinished details at the end of a text are covered, notifications have them replaced with dots, and those addresses are hidden.
+
+## Find in thread: only the current match is coloured
+
+- **Where:** `makeThreadFindHighlightPainter` in `apps/web/src/components/chat/threadFindHighlights.ts`, and the `t3-thread-find` rules in `apps/web/src/index.css`.
+- **What goes wrong:** the other matches on screen are registered to be coloured, and stock has a colour for them, but they look like plain text.
+- **Status:** seen on 2026-12-28 in headless Chromium, light and dark, at 1280 and 390 px. The cause wasn't found, and it wasn't tried in another browser.
+- **Treflex:** not affected; every match is coloured.
