@@ -5,8 +5,9 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
-import DiffCodeView, { type IDiffNotes, type IShownFile } from "./DiffCodeView";
+import DiffCodeView, { type IDiffNotes } from "./DiffCodeView";
 import { fileDiffEntries, renderablePatch } from "./diffRendering";
+import type { IShownFile } from "./DiffViewer";
 
 const disposers: (() => void)[] = [];
 afterEach(() => {

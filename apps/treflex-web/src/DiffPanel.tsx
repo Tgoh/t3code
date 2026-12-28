@@ -24,7 +24,7 @@ import {
   repositoryFileTarget,
   retryPatch,
 } from "./Diff";
-import DiffCodeView, { type IDiffNotes, type IShownFile } from "./DiffCodeView";
+import DiffCodeView, { type IDiffNotes } from "./DiffCodeView";
 import { expandedFiles } from "./diffFileContents";
 import { DiffImage } from "./DiffImage";
 import {
@@ -48,6 +48,7 @@ import {
 } from "./diffRendering";
 import { BaseRefPicker, CommitsMenu, shortSha } from "./DiffToolbarPickers";
 import { diffTreeFiles, sameTreeFiles } from "./diffTree";
+import type { IShownFile } from "./DiffViewer";
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
 import type { IJump } from "./fileJump";
