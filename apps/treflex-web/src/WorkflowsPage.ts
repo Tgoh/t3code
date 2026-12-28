@@ -10,6 +10,7 @@ import {
   type ActionGenerator,
   attempt,
   closeResource,
+  entity,
   type Entity,
   handOff,
   isEnded,
@@ -37,16 +38,29 @@ import {
   workflowFilesEffect,
   workflowRunEffect,
 } from "./Infrastructure/workflows";
-import type { WorkflowInboxFilter, WorkflowInboxRow } from "./stockWorkflows";
+import {
+  followPullRequest,
+  getDefaultPullRequestPanel,
+  type IPullRequestPanel,
+  pullRequestKey,
+} from "./PullRequest";
+import type { WorkflowInboxFilter, WorkflowInboxLinks, WorkflowInboxRow } from "./stockWorkflows";
 import type { IInbox } from "./workflowInbox";
+import {
+  type IRunPane,
+  referencedPullRequest,
+  runPaneOf,
+  samePane,
+  shownPane,
+} from "./workflowPane";
 
 declare module "treflex" {
   interface ResourceRegistry {
     "Workflows/Runs": { type: "workflowRuns" };
   }
   interface MessageRegistry {
-    /** Another row was picked, or none. `ThreadId` is the thread the row is about. */
-    "Workflows/Picked": { RunId: string; ThreadId: string } | { RunId: null; ThreadId: null };
+    /** Another row was picked: the thread or pull request it's about, or no run when it has none. */
+    "Workflows/Picked": ({ RunId: string } & IRunPane) | { RunId: null };
   }
 }
 
@@ -113,6 +127,10 @@ export interface IWorkflowsPage extends Entity<IWorkflowsPage> {
   Details: Record<string, IRunDetail>;
   /** The thread the address shows beside the run, once the server has said it's gone. */
   LostPane: string | null;
+  /** The pull request the address shows over the run, by its key among the run's references. */
+  PullRequestKey: string | null;
+  /** That pull request, or null until the picked row is known to link to it. */
+  PullRequest: IPullRequestPanel | null;
   /** The threads sidebar, which makes room for the page until it's asked for. */
   SidebarShown: boolean;
   /** The workflow files show in place of the runs. */
@@ -156,6 +174,8 @@ export function getDefaultWorkflowsPage(
     Armed: null,
     Details: {},
     LostPane: null,
+    PullRequestKey: view.PullRequest,
+    PullRequest: null,
     SidebarShown: false,
     FilesOpen: view.Definitions,
     Files: { Due: true, Reading: false, Data: null, Error: null },
@@ -167,6 +187,18 @@ export function getDefaultWorkflowsPage(
 const copyOf = (row: WorkflowInboxRow): WorkflowInboxRow =>
   JSON.parse(JSON.stringify(row)) as WorkflowInboxRow;
 
+const detailOf = (page: IWorkflowsPage) => (runId: string) => {
+  const held = page.Details[runId];
+  return held === undefined
+    ? null
+    : { Data: held.Data, Settled: held.Data !== null || held.Error !== null || held.Missing };
+};
+
+/** What the picked row links to, which opens over it or on the web. */
+export function* workflowLinks(page: IWorkflowsPage): SelectorGenerator<WorkflowInboxLinks> {
+  return inboxLogic().pickedLinks(yield* workflowInbox(page), detailOf(page));
+}
+
 export function* workflowInbox(page: IWorkflowsPage): SelectorGenerator<IInbox> {
   return inboxLogic().readInbox({
     Runs: page.Runs,
@@ -177,12 +209,7 @@ export function* workflowInbox(page: IWorkflowsPage): SelectorGenerator<IInbox> 
     Named: page.Named,
     Picked: page.Picked,
     Answered: page.Answered,
-    detail: (runId) => {
-      const held = page.Details[runId];
-      return held === undefined
-        ? null
-        : { Data: held.Data, Settled: held.Data !== null || held.Error !== null || held.Missing };
-    },
+    detail: detailOf(page),
   });
 }
 
@@ -218,6 +245,7 @@ const readRun = action(function* readRun(draft: IWorkflowsPage, runId: string): 
     }
     held.Missing = detail === null;
     held.Data = detail;
+    yield* followPullRequestPane(draft);
   }
 });
 
@@ -239,6 +267,33 @@ function* followPick(draft: IWorkflowsPage): ActionGenerator {
   if (inbox.LookUp !== null) wanted.add(inbox.LookUp);
   if (parent !== null && inbox.Nodes[parent] === undefined) wanted.add(parent);
   for (const runId of wanted) yield* handOff(readRun(draft, runId));
+  yield* followPullRequestPane(draft);
+}
+
+/** Reads the pull request the address shows once the picked row is known to link to it. */
+function* followPullRequestPane(draft: IWorkflowsPage): ActionGenerator {
+  if (draft.PullRequestKey === null) {
+    if (draft.PullRequest !== null) draft.PullRequest = null;
+    return;
+  }
+  if (draft.Runs === null) return;
+  const { inApp } = yield* select(workflowLinks, draft);
+  const reference = inApp.find((held) =>
+    samePane(runPaneOf(held), { PullRequest: draft.PullRequestKey! }),
+  );
+  const target = reference === undefined ? null : referencedPullRequest(reference);
+  if (target === null) {
+    if (draft.PullRequest !== null) draft.PullRequest = null;
+    return;
+  }
+  if (
+    draft.PullRequest === null ||
+    pullRequestKey(draft.PullRequest.Reference) !== pullRequestKey(target.Reference)
+  )
+    draft.PullRequest = yield* entity<IPullRequestPanel>(
+      getDefaultPullRequestPanel(draft.EnvironmentId, target.Reference, target.Url, false),
+    );
+  yield* followPullRequest(draft.PullRequest);
 }
 
 /** Reads the workflow files while they show, and again for as long as they change meanwhile. */
@@ -280,6 +335,9 @@ export const Runs = action(function* Runs(
   if (!("_tag" in message.Update)) {
     draft.Files.Due = true;
     yield* handOff(readFiles(draft));
+    const shown = draft.PullRequest;
+    if (shown !== null && (shown.Error !== undefined || shown.ActivityError !== undefined))
+      shown.Stale = true;
   }
   yield* followPick(draft);
 });
@@ -301,6 +359,7 @@ export const openRuns = action(function* openRuns(
   draft.Files.Reading = false;
   draft.Files.Due = true;
   draft.Deleting = null;
+  draft.PullRequest = null;
   yield* openResource(draft, "Workflows/Runs", {
     type: "workflowRuns",
     action: Runs,
@@ -311,6 +370,7 @@ export const openRuns = action(function* openRuns(
 export const closeRuns = action(function* closeRuns(draft: IWorkflowsPage): ActionGenerator {
   yield* closeResource(draft, "Workflows/Runs");
   draft.Runs = null;
+  draft.PullRequest = null;
   draft.Error = null;
   draft.Files.Data = null;
   draft.Files.Error = null;
@@ -329,7 +389,8 @@ export const showPlace = action(function* showPlace(
     draft.Named = view.Run;
     if (view.Run !== null) draft.Reading = true;
   }
-  if (view.Pane !== null) draft.Reading = true;
+  if (shownPane(view) !== null) draft.Reading = true;
+  draft.PullRequestKey = view.PullRequest;
   draft.FilesOpen = view.Definitions;
   yield* handOff(readFiles(draft));
   yield* followPick(draft);
@@ -340,17 +401,15 @@ function* pick(draft: IWorkflowsPage, row: WorkflowInboxRow | null): ActionGener
   draft.Picked = row === null ? null : copyOf(row);
   draft.Named = null;
   yield* followPick(draft);
-  if (row === null || row.key !== before?.key) yield* leaveThread(draft, row);
+  if (row === null || row.key !== before?.key) yield* leavePane(draft, row);
 }
 
-function* leaveThread(draft: IWorkflowsPage, row: WorkflowInboxRow | null): ActionGenerator {
-  const threadId = row === null ? null : inboxLogic().rowThread(row);
+function* leavePane(draft: IWorkflowsPage, row: WorkflowInboxRow | null): ActionGenerator {
+  const pane = row === null ? null : inboxLogic().rowPane(row);
   yield* publishToNearest(
     draft,
     "Workflows/Picked",
-    row === null || threadId === null
-      ? { RunId: null, ThreadId: null }
-      : { RunId: row.runId, ThreadId: threadId },
+    row === null || pane === null ? { RunId: null } : { RunId: row.runId, ...pane },
   );
 }
 
@@ -410,7 +469,7 @@ export const leaveNamed = action(function* leaveNamed(draft: IWorkflowsPage): Ac
   draft.Named = null;
   draft.Reading = false;
   yield* followPick(draft);
-  yield* leaveThread(draft, null);
+  yield* leavePane(draft, null);
 });
 
 export const armChoice = action(function* armChoice(
