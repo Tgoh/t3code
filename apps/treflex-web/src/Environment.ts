@@ -30,6 +30,7 @@ import {
   type ActionGenerator,
   type Entity,
   type Id,
+  inFlight,
   isEnded,
   type OpenGenerator,
   type SelectorGenerator,
@@ -253,7 +254,7 @@ import {
 } from "./ThreadSession";
 import { type IIssuesPage, openIssues, readIssues, selectedIssue } from "./IssuesPage";
 import { followPanels } from "./ProactivePanels";
-import { type IPullsPage, selectedPull } from "./PullRequestsPage";
+import { type IPullsPage, openPulls, readList, selectedPull } from "./PullRequestsPage";
 import type { IReviewGuide } from "./ReviewGuide";
 import { followGuide, followGuides, openGuide, showTour, tellOfGuide } from "./ReviewGuides";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
@@ -2066,8 +2067,10 @@ export const Config = action(function* Config(
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
       yield* handOff(followPanels(draft));
-      const { IssuesPage } = draft.Local;
+      const { IssuesPage, PullRequestsPage } = draft.Local;
       if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage, true));
+      if (PullRequestsPage?.Shown === true && !(yield* inFlight(readList, PullRequestsPage)))
+        yield* handOff(openPulls(PullRequestsPage));
     }
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =

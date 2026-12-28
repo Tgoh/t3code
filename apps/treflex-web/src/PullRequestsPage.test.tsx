@@ -10,6 +10,7 @@ import { surfaceId } from "./RightPanel";
 import { openView } from "./Settings";
 import { DETAIL } from "./testing/pullRequest";
 import { pullEntry, pullList, pullReference, pullsApp } from "./testing/pulls";
+import { configSnapshot } from "./testing/server";
 
 type IApp = Awaited<ReturnType<typeof pullsApp>>;
 
@@ -66,6 +67,25 @@ describe("the Pull requests page", () => {
     expect(numbers(app).flat()).toContain(3);
     await app.changed();
     expect(numbers(app).flat()).toContain(4);
+  });
+
+  it("reads its list again once the connection is back, and only while it shows", async () => {
+    const app = await pullsApp();
+    app.server.answer = () => "The connection dropped";
+    await app.show();
+    expect(app.page().Error).toMatchObject({ Text: "The connection dropped" });
+    app.server.answer = null;
+    await app.sendConfig(configSnapshot([]));
+    await settled();
+    expect(app.page().Error).toBeNull();
+    expect(numbers(app).flat()).toContain(1);
+
+    await app.runtime.dispatch(openView, app.envId(), null);
+    await settled();
+    app.server.Asked.length = 0;
+    await app.sendConfig(configSnapshot([]));
+    await settled();
+    expect(app.server.Asked).toEqual([]);
   });
 
   it("asks once the typing stops, and shows the matches it has until the host answers", async () => {
