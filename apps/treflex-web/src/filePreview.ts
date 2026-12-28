@@ -295,6 +295,23 @@ export function revisionedUrl(
   return `${url}${url.includes("?") ? "&" : "?"}${name}-revision=${encodeURIComponent(value)}`;
 }
 
+// Follows workspaceAssetResource in apps/web/src/components/files/filePreviewMode.ts.
+/** A thread's file as the server signs it for an unsent draft: by folder, since it has no thread. */
+export function draftFileResource(resource: AssetResource, cwd: string): AssetResource {
+  if (resource._tag === "workspace-file") {
+    // The server lets a page load the files beside it only when its path is relative.
+    const path = workspaceRelativeFilePath(resource.path, cwd) ?? resource.path;
+    return { _tag: "draft-workspace-file", cwd, path };
+  }
+  if (resource._tag !== "media-file") return resource;
+  return {
+    _tag: "draft-workspace-file",
+    cwd,
+    path: resource.path,
+    ...(resource.disposition === undefined ? {} : { disposition: resource.disposition }),
+  };
+}
+
 // Follows the resource in WorkspaceImagePreview in FilePreviewPanel.tsx.
 export function workspaceMediaResource(
   kind: IWorkspaceMediaKind,

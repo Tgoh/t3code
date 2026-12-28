@@ -85,6 +85,26 @@ export function surfaceActions(input: {
   ];
 }
 
+const NEEDS_THREAD: ReadonlySet<ISurfaceKind> = new Set(["browser", "diff", "sideChat"]);
+
+/** An unsent new thread's, which has only its project's files and the terminal to open. */
+export const draftSurfaceActions = (
+  input: Pick<Parameters<typeof surfaceActions>[0], "TerminalAvailable" | "FilesAvailable">,
+): ISurfaceAction[] =>
+  surfaceActions({
+    BrowserAvailable: false,
+    DiffAvailable: false,
+    PullRequestAvailable: false,
+    PullRequestsLinked: false,
+    SubagentsAvailable: false,
+    SideChatAvailable: false,
+    ...input,
+  }).map((action) =>
+    NEEDS_THREAD.has(action.Kind)
+      ? { ...action, Unavailable: "Available after the first message." }
+      : action,
+  );
+
 /** Follows surfaceShortcutActionForKey and surfaceShortcutTargetsTypingContext in RightPanelTabs.tsx. */
 export function shortcutAction(
   actions: readonly ISurfaceAction[],

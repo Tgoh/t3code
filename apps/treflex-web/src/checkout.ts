@@ -42,6 +42,12 @@ export function* checkout(draft: IThreadPart): SelectorGenerator<ICheckout | nul
   };
 }
 
+/** Whether the thread is still a new thread's draft, which the server has never heard of. */
+export function* unsent(draft: IThreadPart): SelectorGenerator<boolean> {
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
+  return session?.NewThreadProjectId != null;
+}
+
 /** Whether the server has a thread's first message or run, so it's no longer only made. */
 export const threadStarted = (thread: IWireThreadShell | undefined): boolean =>
   thread !== undefined &&

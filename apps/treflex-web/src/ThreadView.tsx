@@ -36,7 +36,6 @@ import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer"
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
 import { openFiles } from "./Files";
-import { FilesSurface } from "./FilesSurface";
 import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
@@ -68,18 +67,14 @@ import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
-import { RightPanelRail } from "./RightPanelRail";
-import { RightPanelTabs } from "./RightPanelTabs";
-import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
+import { PanelRow, RightPanelFrame, usePanelLayout } from "./RightPanelFrame";
 import { runStatus, toggleReadCommand } from "./Shell";
 import { CONVERSATION_COMMAND_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
 import { SidePaneHeader } from "./SidePaneHeader";
 import { subagentsTab } from "./subagentsOverview";
 import { SubagentsPanel } from "./SubagentsPanel";
-import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
-import { closeTerminal, openTerminal } from "./Terminal";
 import { TerminalPanel, TerminalTab, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
@@ -96,8 +91,6 @@ import ThreadSession, {
   projectId,
   projectName,
   rememberScroll,
-  resizeRightPanel,
-  restoreSize,
   searchRoot,
   toggleRightPanel,
 } from "./ThreadSession";
@@ -119,17 +112,12 @@ import { checklistRows, TurnStatus, useChecklist } from "./TurnStatus";
 import { Button } from "./ui/Button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
-import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
-import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 import { newThread, startSideChat, threadCommand } from "./Environment";
-import { setPreferences, toggleViewportDebug } from "./Preferences";
+import { toggleViewportDebug } from "./Preferences";
 
 const BrowserFloat = lazy(() => import("./BrowserFloat"));
 const BrowserPanel = lazy(() => import("./BrowserPanel"));
 const DiffPanel = lazy(() => import("./DiffPanel"));
-const AttachmentPreview = lazy(async () => ({
-  default: (await import("./FilePreviewPanel")).AttachmentPreview,
-}));
 
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"]);
@@ -149,13 +137,6 @@ const TIMELINE_COLUMN = `${CONTENT_COLUMN} mb-auto shrink-0 pt-[calc(--spacing(2
 
 const NOTICE =
   "mx-auto my-0 w-full max-w-(--chat-content-max-width) py-1 text-[14px] text-warning-foreground";
-
-const RIGHT_PANEL_COLUMN =
-  "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
-
-const RIGHT_PANEL_MAXIMIZED = "relative flex h-full min-w-0 flex-1 flex-col bg-background";
-
-const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface: "right-panel" })} pr-[env(safe-area-inset-right)]`;
 
 const CRUMB_LINK =
   "group/crumb inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground";
@@ -1089,9 +1070,6 @@ const ThreadBodyBody = () => {
   const environmentState = useEntity(environment);
   const turnState = useTurnState();
   const dispatch = useDispatch();
-  const onTerminal = (action: typeof openTerminal) =>
-    void dispatch(action, sessionState().Terminal.$Id);
-  const terminalOpen = () => sessionState().Terminal.Open;
   const front = <K extends ISurface["Kind"]>(kind: K) => {
     const surface = shownSurface(sessionState().Panels.Right);
     return surface?.Kind === kind ? (surface as Extract<ISurface, { Kind: K }>) : null;
@@ -1100,31 +1078,7 @@ const ThreadBodyBody = () => {
     const held = front("thread");
     return held === null ? null : (environmentState().Replica.OpenThreads[held.ThreadId] ?? null);
   };
-  const rightPanelOpen = () => sessionPanels().RightPanelOpen;
-  const maximized = () => sessionPanels().RightPanelMaximized;
-  const narrow = createMediaQuery(PANEL_SHEET_QUERY);
-  const panelSheet = () => narrow() && !maximized();
-  const [dragWidth, setDragWidth] = createSignal<number | null>(null);
-  const sharesWidth = () => environmentState().Local.ClientSettings?.sharedPanelWidth ?? false;
-  const keptWidth = () =>
-    sharesWidth()
-      ? environmentState().Local.Preferences.PanelWidth
-      : sessionState().Panels.Right.Width;
-  const panelWidth = () => dragWidth() ?? keptWidth() ?? DEFAULT_PANEL_WIDTH;
-  const resized = (width: number | null) => {
-    if (width === null) return setDragWidth(null);
-    const kept = sharesWidth()
-      ? dispatch(setPreferences, environment, { PanelWidth: width })
-      : dispatch(resizeRightPanel, session, width);
-    void kept.finally(() => setDragWidth(null));
-  };
-  const [panelMotion, setPanelMotion] = createSignal(false);
-  // Late, so panels already open on a thread switch don't slide in again.
-  onSettled(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => setPanelMotion(true)));
-  });
-  const closeTopSheet = () =>
-    rightPanelOpen() ? void dispatch(hideRightPanel, session) : onTerminal(closeTerminal);
+  const layout = usePanelLayout();
   const stage = createDetailsStage();
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
@@ -1143,10 +1097,7 @@ const ThreadBodyBody = () => {
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") {
-      // The drawer opens in the thread's column, which a sheet or a maximized panel covers.
-      const empty = sessionState().Panels.Right.FrontId === null;
-      void dispatch(narrow() || empty ? hideRightPanel : restoreSize, session);
-      onTerminal(openTerminal);
+      layout.openTerminalDrawer();
     } else if (kind === "browser") {
       void dispatch(openBrowserTab, session);
     } else if (kind === "files") {
@@ -1170,7 +1121,7 @@ const ThreadBodyBody = () => {
     ...terminalItem(),
     {
       Label: "Right panel",
-      On: rightPanelOpen(),
+      On: layout.open(),
       Shortcut: navigation.shortcut("rightPanel.toggle"),
       Run: () => void dispatch(toggleRightPanel, session),
     },
@@ -1182,11 +1133,8 @@ const ThreadBodyBody = () => {
     },
   ];
   return (
-    <div class={["relative flex h-full", { "panel-motion": panelMotion() }]}>
-      <Show when={panelSheet() && (rightPanelOpen() || terminalOpen())}>
-        <SheetBackdrop contained ref={enterPanel} onClick={closeTopSheet} />
-      </Show>
-      <FileDropSection away={maximized()}>
+    <PanelRow layout={layout}>
+      <FileDropSection away={layout.maximized()}>
         <PageHeader>
           <SidebarToggle />
           <div class={BREADCRUMB}>
@@ -1256,90 +1204,65 @@ const ThreadBodyBody = () => {
             )}
           </Show>
         </ThreadConversation>
-        <Show when={terminalOpen()}>
+        <Show when={sessionState().Terminal.Open}>
           <TerminalPanel state={sessionState().Terminal} />
         </Show>
       </FileDropSection>
-      <Show when={rightPanelOpen()}>
-        <aside
-          ref={enterPanel}
-          class={
-            maximized()
-              ? RIGHT_PANEL_MAXIMIZED
-              : panelSheet()
-                ? RIGHT_PANEL_SHEET
-                : RIGHT_PANEL_COLUMN
-          }
-          style={{
-            "flex-basis": maximized() || panelSheet() ? undefined : panelBasis(panelWidth()),
-          }}
-          data-side-pane={side() === null ? undefined : ""}
-        >
-          <Show when={!maximized() && !panelSheet()}>
-            <RightPanelRail onResize={setDragWidth} onDone={resized} />
-          </Show>
-          <RightPanelTabs actions={launcher()} sheet={panelSheet()} onAdd={openSurface} />
-          <Switch>
-            <Match when={shownSurface(sessionState().Panels.Right) === null}>
-              <SurfaceLauncher actions={launcher()} onRun={openSurface} />
-            </Match>
-            <Match when={front("diff")?.Panel} keyed>
-              {(panel) => <DiffPanel panel={panel} />}
-            </Match>
-            <Match
-              when={front("files") !== null || front("file")?.Panel.Source.Kind === "workspace"}
-            >
-              <FilesSurface surface={shownSurface(sessionState().Panels.Right)} />
-            </Match>
-            <Match when={front("file")?.Panel} keyed>
-              {(panel) => <AttachmentPreview panel={panel} />}
-            </Match>
-            <Match when={front("browser")?.TabId} keyed>
-              {(tabId) => (
-                <Errored
-                  fallback={(error) => (
-                    <PageFailed
-                      name="The browser"
-                      error={error()}
-                      onClose={() => void dispatch(hideRightPanel, session)}
-                    />
-                  )}
-                >
-                  <Loading>
-                    <BrowserPanel tabId={tabId} />
-                  </Loading>
-                </Errored>
-              )}
-            </Match>
-            <Match when={front("pullRequests")}>
-              <LinkedPullRequestsPanel />
-            </Match>
-            <Match when={front("pullRequest")?.Panel} keyed>
-              {(panel) => <PullRequestPanel panel={panel} />}
-            </Match>
-            <Match when={front("terminal")?.Panel} keyed>
-              {(panel) => (
-                <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
-              )}
-            </Match>
-            <Match when={front("subagents")}>
-              <SubagentsPanel />
-            </Match>
-            <Match when={side()} keyed>
-              {(held) => (
-                <SidePane
-                  state={held}
-                  onClose={() =>
-                    void dispatch(closeSurfaces, session, [threadSurfaceId(held.ThreadId)])
-                  }
-                />
-              )}
-            </Match>
-          </Switch>
-        </aside>
-      </Show>
+      <RightPanelFrame
+        layout={layout}
+        actions={launcher()}
+        onAdd={openSurface}
+        sidePane={side() !== null}
+      >
+        <Switch>
+          <Match when={front("diff")?.Panel} keyed>
+            {(panel) => <DiffPanel panel={panel} />}
+          </Match>
+          <Match when={front("browser")?.TabId} keyed>
+            {(tabId) => (
+              <Errored
+                fallback={(error) => (
+                  <PageFailed
+                    name="The browser"
+                    error={error()}
+                    onClose={() => void dispatch(hideRightPanel, session)}
+                  />
+                )}
+              >
+                <Loading>
+                  <BrowserPanel tabId={tabId} />
+                </Loading>
+              </Errored>
+            )}
+          </Match>
+          <Match when={front("pullRequests")}>
+            <LinkedPullRequestsPanel />
+          </Match>
+          <Match when={front("pullRequest")?.Panel} keyed>
+            {(panel) => <PullRequestPanel panel={panel} />}
+          </Match>
+          <Match when={front("terminal")?.Panel} keyed>
+            {(panel) => (
+              <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
+            )}
+          </Match>
+          <Match when={front("subagents")}>
+            <SubagentsPanel />
+          </Match>
+          <Match when={side()} keyed>
+            {(held) => (
+              <SidePane
+                state={held}
+                onClose={() =>
+                  void dispatch(closeSurfaces, session, [threadSurfaceId(held.ThreadId)])
+                }
+              />
+            )}
+          </Match>
+        </Switch>
+      </RightPanelFrame>
       <LinkPullRequestDialogHost />
-    </div>
+    </PanelRow>
   );
 };
 const ThreadBody = (props: { state: IThreadSession }) => {

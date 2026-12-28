@@ -499,8 +499,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   });
   const fileSession = () => {
     const threadId = visibleThread();
-    if (threadId === null || shellState().Threads[threadId] === undefined) return null;
-    return environmentState().Local.ThreadSessions[threadId] ?? null;
+    return threadId === null ? null : (environmentState().Local.ThreadSessions[threadId] ?? null);
   };
 
   return (

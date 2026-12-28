@@ -1,9 +1,23 @@
 import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
-import { attempt, type Entity, type OpenGenerator, open, action, publishToNearest } from "treflex";
+import {
+  attempt,
+  type Entity,
+  type OpenGenerator,
+  open,
+  action,
+  publishToNearest,
+  select,
+} from "treflex";
 
-import { attachmentNeedsText, type IUnsupportedText, previewsFromUrl } from "./filePreview";
+import { unsent } from "./checkout";
+import {
+  attachmentNeedsText,
+  draftFileResource,
+  type IUnsupportedText,
+  previewsFromUrl,
+} from "./filePreview";
 import {
   assetTextEffect,
   type IProjectFileRead,
@@ -141,14 +155,15 @@ function* readFile(draft: IFilePanel, source: IFileSource): OpenGenerator<IFileR
   // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.
   if (read.Kind !== "error" || read.Failure !== "binary_file" || previewsFromUrl(source.Path))
     return read;
+  const resource: AssetResource = {
+    _tag: "media-file",
+    threadId: ThreadId.make(draft.ThreadId),
+    path: resolvePathLinkTarget(source.Path, source.Cwd),
+    disposition: "attachment",
+  };
   return yield* readText(
     draft,
-    {
-      _tag: "media-file",
-      threadId: ThreadId.make(draft.ThreadId),
-      path: resolvePathLinkTarget(source.Path, source.Cwd),
-      disposition: "attachment",
-    },
+    (yield* select(unsent, draft)) ? draftFileResource(resource, source.Cwd) : resource,
     0,
   );
 }
@@ -177,12 +192,15 @@ export function keptRead(held: IFileRead | null, next: IFileRead): IFileRead | n
   return sameRead(held, next) ? held : next;
 }
 
+const folderOf = (source: IFileSource) => (source.Kind === "workspace" ? source.Cwd : null);
+
 export const loadFile = action(
   function* loadFile(draft: IFilePanel): OpenGenerator {
     if (!needsRead(draft.Source)) return;
     const { Saves } = draft;
+    const folder = folderOf(draft.Source);
     const [failure, answer] = yield* attempt(readFile(draft, draft.Source), ServerError);
-    if (draft.Saves !== Saves) return;
+    if (draft.Saves !== Saves || folderOf(draft.Source) !== folder) return;
     if (failure) draft.Stale = true;
     const read: IFileRead = failure ? { Kind: "failed", Message: failure.message } : answer;
     const kept = keptRead(draft.Read, read);

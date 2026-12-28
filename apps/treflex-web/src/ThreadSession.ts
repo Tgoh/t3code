@@ -4262,9 +4262,27 @@ export const fitDetails = action(function* fitDetails(
   yield* refreshWhenShown(draft, wasShown, open);
 });
 
+// Stock's file tabs hold only a path, which its panel reads in the thread's folder of the moment.
+function* moveFiles(draft: IThreadSession): ActionGenerator {
+  const cwd = yield* select(searchRoot, draft);
+  if (cwd === null) return;
+  let moved = false;
+  for (const surface of draft.Panels.Right.Surfaces) {
+    if (surface.Kind !== "file") continue;
+    const { Panel } = surface;
+    if (Panel.Source.Kind !== "workspace" || Panel.Source.Cwd === cwd) continue;
+    Panel.Source = { Kind: "workspace", Path: Panel.Source.Path, Cwd: cwd };
+    Panel.Read = null;
+    Panel.Stale = true;
+    moved = true;
+  }
+  if (moved) yield* storePanel(draft);
+}
+
 export const followCheckout = action(function* followCheckout(
   draft: IThreadSession,
 ): ActionGenerator {
+  yield* moveFiles(draft);
   yield* readShown(draft);
   const cwd = (yield* select(threadVisible, draft))
     ? ((yield* select(checkout, draft))?.Cwd ?? null)
