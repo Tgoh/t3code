@@ -246,13 +246,18 @@ function decodeStored(held: unknown): ClientSettings {
   }
 }
 
-export const storedClientSettingsImpl = implementation(storedClientSettingsEffect, () => {
+export function storedClientSettings(): IWireClientSettings {
   try {
     return encodeClient(decodeStored(readClientSettings()));
   } catch {
     return encodeClient(decodeStoredClient(TREFLEX_DEFAULTS));
   }
-});
+}
+
+export const storedClientSettingsImpl = implementation(
+  storedClientSettingsEffect,
+  storedClientSettings,
+);
 
 export const storeClientSettingsImpl = implementation(storeClientSettingsEffect, (effect) => {
   localStorage.setItem(

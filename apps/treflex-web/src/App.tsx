@@ -22,6 +22,7 @@ import {
 import { AddProjectPalette } from "./AddProject";
 import { appearanceVariables, applyVariables } from "./appearanceVariables";
 import { ProjectBadge } from "./brand";
+import { setBroadcastMask } from "./broadcastMask";
 import { reopenClosedTab } from "./ClosedTabs";
 import { CommandPalette } from "./CommandPalette";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
@@ -340,6 +341,12 @@ const EnvironmentViewBody = () => {
     () => environmentState().Local.ClientSettings?.diffColorScheme ?? "red-green",
     (scheme) => {
       document.documentElement.dataset.diffColorScheme = scheme;
+    },
+  );
+  createEffect(
+    () => environmentState().Local.ClientSettings?.broadcastMode,
+    (on) => {
+      if (on !== undefined) setBroadcastMask(on);
     },
   );
   const keybindings = () => environmentKeybindings();

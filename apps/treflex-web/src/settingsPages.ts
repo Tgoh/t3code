@@ -1210,6 +1210,7 @@ const LABS: ISettingsSection[] = [
         Description:
           "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
         Control: switchControl,
+        Applied: true,
       }),
       serverRow("guestSharingEnabled", {
         Id: "guestSharingEnabled",

@@ -19,6 +19,7 @@ export type {
 } from "../../web/src/components/files/binaryPreviewProtocol";
 export { default as documentPageCss } from "../../web/src/components/files/documentPages.css?inline";
 export { default as documentPageHtml } from "../../web/src/components/files/documentPages.html?raw";
+export { default as broadcastCss } from "../../web/src/hooks/broadcast.css?inline";
 export { epubSource, prepareEpubDocument } from "../../web/src/components/files/epubSource";
 export {
   type EpubLocation,

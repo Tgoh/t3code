@@ -34,6 +34,7 @@ import {
   saveProviderInstanceImpl,
   saveSecretSettingsImpl,
   storeClientSettingsImpl,
+  storedClientSettings,
   storedClientSettingsImpl,
   updateProviderImpl,
   updateServerSettingsImpl,
@@ -199,6 +200,7 @@ import {
   storeEditorImpl,
   storePreferencesImpl,
 } from "./Infrastructure/preferences";
+import { setBroadcastMask } from "./broadcastMask";
 import { resolveScheme, SYSTEM_DARK_QUERY } from "./colorScheme";
 import { getDefaultRoot, type IRoot, load } from "./Root";
 import { raiseCaughtError, ViewCrash } from "./ViewCrash";
@@ -431,6 +433,8 @@ document.documentElement.dataset.theme = resolveScheme(
   storedAppearanceMode(),
   matchMedia(SYSTEM_DARK_QUERY).matches,
 );
+// Likewise, this covers the pairing page and a crash, which have no Environment.
+setBroadcastMask(storedClientSettings().broadcastMode);
 void runtime.dispatch(load, runtime.state);
 openExternalLinksInSafari();
 registerServiceWorker();

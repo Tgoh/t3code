@@ -23,6 +23,7 @@ export function QrCode(props: { value: string; size: number; title: string; marg
   const box = () => code().size + margin() * 2;
   return (
     <svg
+      data-broadcast-private
       xmlns="http://www.w3.org/2000/svg"
       viewBox={`0 0 ${box()} ${box()}`}
       width={props.size}

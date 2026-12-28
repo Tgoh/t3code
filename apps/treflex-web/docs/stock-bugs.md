@@ -391,3 +391,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a touch browser can take the drag as its own pan and cancel the pointer, so the device would get only the start of a swipe.
 - **Status:** read in the code, not reproduced; it needs a phone and a running device.
 - **Treflex:** not affected; the picture has `touch-none`.
+
+## Broadcast mode: an email in the composer can freeze the page
+
+- **Where:** `flush` in `apps/web/src/hooks/useBroadcastMode.ts`, which sets `data-broadcast-highlight` on the paragraph that holds a match.
+- **What goes wrong:** ProseMirror, under the composer, redraws a paragraph whose attributes change. The mask sees the new paragraph and marks it, and the two repeat without end. A saved draft with a match in it can freeze the page again on each load.
+- **Status:** reproduced on 2026-12-28 in stock web by typing an email address with the mode on. The marks were capped at 300 for the test, and it reached the cap at once. The freeze itself was seen in treflex with the same code.
+- **Treflex:** not affected; `broadcastMask.ts` never marks a node inside an editor.

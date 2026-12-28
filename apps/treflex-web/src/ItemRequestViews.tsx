@@ -1146,6 +1146,7 @@ function LinkDialog(props: { item: LinkRequestItem; onClose: () => void }) {
                   <label class="flex flex-col gap-1.5">
                     <span class={FIELD_LABEL}>Pairing code</span>
                     <Input
+                      data-broadcast-field
                       value={pairingCode()}
                       onInput={(event) => setPairingCode(event.currentTarget.value)}
                       placeholder="Paste the code"
