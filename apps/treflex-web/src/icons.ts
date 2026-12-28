@@ -42,6 +42,7 @@ import calendarClockNode from "lucide/dist/esm/lucide/src/icons/calendar-clock.j
 import cameraNode from "lucide/dist/esm/lucide/src/icons/camera.js";
 import chartNoAxesColumnNode from "lucide/dist/esm/lucide/src/icons/chart-no-axes-column.js";
 import checkNode from "lucide/dist/esm/lucide/src/icons/check.js";
+import checkCheckNode from "lucide/dist/esm/lucide/src/icons/check-check.js";
 import chevronDownNode from "lucide/dist/esm/lucide/src/icons/chevron-down.js";
 import chevronLeftNode from "lucide/dist/esm/lucide/src/icons/chevron-left.js";
 import chevronRightNode from "lucide/dist/esm/lucide/src/icons/chevron-right.js";
@@ -279,6 +280,7 @@ export const CalendarClock = icon("calendar-clock", calendarClockNode);
 export const Camera = icon("camera", cameraNode);
 export const ChartNoAxesColumn = icon("chart-no-axes-column", chartNoAxesColumnNode);
 export const Check = icon("check", checkNode);
+export const CheckCheck = icon("check-check", checkCheckNode);
 export const ChevronDown = icon("chevron-down", chevronDownNode);
 export const ChevronLeft = icon("chevron-left", chevronLeftNode);
 export const ChevronRight = icon("chevron-right", chevronRightNode);

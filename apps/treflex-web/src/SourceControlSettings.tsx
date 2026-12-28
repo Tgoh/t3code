@@ -3,13 +3,12 @@ import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operatio
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { SourceControlProviderKind } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Match, onFlush, Show, Switch as SolidSwitch, untrack } from "solid-js";
+import { createSignal, For, Match, Show, Switch as SolidSwitch } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
 import { ChevronDown, GitBranch, GitPullRequestArrow } from "./icons";
 import { IssueTrackers } from "./IssueTrackers";
-import { takeAwaitedSetting } from "./navigation";
 import { RedactedText } from "./RedactedText";
 import { saveServerSettings } from "./Settings";
 import { hostSettingsId, SETTINGS_SECTIONS, VERSION_CONTROL_ID } from "./settingsPages";
@@ -274,20 +273,14 @@ function HostRow(props: { host: IDiscoveredHost }) {
   const dispatch = useDispatch();
   const definition = () => sourceControlClients.find(props.host.Kind);
   const settingId = () => hostSettingsId(props.host.Kind);
-  const awaited = untrack(() => takeAwaitedSetting(settingId()));
-  const [open, setOpen] = createSignal(awaited);
+  const [open, setOpen] = createSignal(false);
   const offered = () =>
     isSourceControlProviderOffered(
       environmentState().Replica.Config?.settings.offeredSourceControlProviders,
       SourceControlProviderKind.make(props.host.Kind),
     );
   return (
-    <div
-      class={ROW}
-      ref={(element) => {
-        if (awaited) onFlush(() => element.scrollIntoView({ block: "center" }));
-      }}
-    >
+    <div class={ROW}>
       <ToolLine
         tool={props.host}
         tone={hostTone(props.host)}

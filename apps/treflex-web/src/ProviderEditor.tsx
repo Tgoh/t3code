@@ -57,16 +57,22 @@ const AcpAgentSection = lazy(() => import("./AcpAgentSection"));
 
 const VERSION = "font-mono text-[11px] font-normal text-muted-foreground";
 
-const STATUS_DOT: Record<string, string> = {
-  ready: "bg-success",
+const STATUS_DOT: Record<string, string | undefined> = {
   warning: "bg-warning",
   error: "bg-error",
-  neutral: "bg-muted-foreground",
-  disabled: "bg-muted-foreground opacity-50",
 };
 
+/** Marks only a provider that needs attention. */
 export function StatusDot(props: { row: IProviderRow }) {
-  return <span class={`size-1.5 flex-none rounded-full ${STATUS_DOT[props.row.Status]}`} />;
+  return (
+    <Show when={STATUS_DOT[props.row.Status]}>
+      {(color) => (
+        <span class="flex h-[1.35em] items-center">
+          <span class={`size-1.5 flex-none rounded-full ${color()}`} />
+        </span>
+      )}
+    </Show>
+  );
 }
 
 /** Holds back what this session, or the organization's policy, can't change. */
@@ -204,6 +210,13 @@ export function ProviderEditor(props: {
   const instance = createMemo(() => instanceOf(props.config.settings, row()));
   const live = () =>
     props.config.providers.find((provider) => provider.instanceId === row().InstanceId);
+  const versioned = () => {
+    const provider = live();
+    if (provider === undefined) return undefined;
+    return providerVersionLabel(provider.version) || hasVersionDetail(provider)
+      ? provider
+      : undefined;
+  };
   const agent = createMemo<IServerProvider | null>((held) => {
     const provider = live();
     if (provider === undefined) return null;
@@ -291,13 +304,11 @@ export function ProviderEditor(props: {
             )}
           </Show>
         </SettingsRowFrame>
-        <Show when={live()}>
+        <Show when={versioned()}>
           {(provider) => (
             <SettingsRowFrame
               title="Version"
-              control={
-                <code class={VERSION}>{providerVersionLabel(provider().version) ?? "Unknown"}</code>
-              }
+              control={<code class={VERSION}>{providerVersionLabel(provider().version)}</code>}
             >
               <Show when={hasVersionDetail(provider())}>
                 <div class="pb-3.5">
@@ -462,7 +473,6 @@ export function ProviderEditor(props: {
 
 function StatusLine(props: { row: IProviderRow }) {
   const row = () => props.row;
-  const attention = () => row().Status === "warning" || row().Status === "error";
   return (
     <span
       class="inline-flex min-w-0 flex-wrap items-center gap-x-1.5"
@@ -480,9 +490,7 @@ function StatusLine(props: { row: IProviderRow }) {
       >
         {(email) => (
           <>
-            <Show when={attention()}>
-              <StatusDot row={row()} />
-            </Show>
+            <StatusDot row={row()} />
             <span class="inline-flex max-w-full min-w-0 items-center gap-1">
               Authenticated as
               <RedactedText
