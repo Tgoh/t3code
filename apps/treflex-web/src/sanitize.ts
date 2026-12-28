@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import type { IColorScheme } from "./colorScheme";
 import { isEditorLinkHref } from "./fileLinks";
 import { viewHref } from "./Infrastructure/address";
+import { imageSizeStyle } from "./markdownImage";
 import { appOrigins } from "./userMessage";
 import { workflowLinkView } from "./workflowLinks";
 
@@ -17,7 +18,8 @@ const ALLOWED_TAGS = [
   ),
   ..."span time wbr section input".split(" "),
 ];
-const ALLOWED_ATTR = "id href src alt open colspan rowspan align start reversed checked".split(" ");
+const ALLOWED_ATTR =
+  "id href src alt width height open colspan rowspan align start reversed checked".split(" ");
 
 export const EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
 
@@ -53,6 +55,20 @@ DOMPurify.addHook("beforeSanitizeElements", (node) => {
   }
 });
 
+const imageDimension = (value: string | null): number | null => {
+  const size = Number(value?.trim().replace(/px$/i, ""));
+  return Number.isFinite(size) && size > 0 ? size : null;
+};
+
+// Follows authoredImageSizeStyle in apps/web/src/components/chat/ChatMarkdownMedia.tsx: one
+// dimension alone is a limit, so it never enlarges the image.
+function authoredSizeStyle(width: number | null, height: number | null) {
+  if (width !== null && height !== null) return imageSizeStyle({ Width: width, Height: height });
+  if (width !== null) return { "max-width": `min(100%, 30rem, ${width}px)` };
+  if (height !== null) return { "max-height": `min(30rem, ${height}px)` };
+  return undefined;
+}
+
 const isThreadHref = (href: string) => parseThreadLinkHref(href, appOrigins()) !== null;
 
 // Any other href may be a file path an agent named, and following it would leave the app and lose
@@ -78,12 +94,20 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     node.setAttribute("data-fragment", node.id);
     node.removeAttribute("id");
   }
-  if (node.nodeName === "IMG")
+  if (node.hasAttribute("data-markdown-alert")) node.setAttribute("role", "note");
+  const width = imageDimension(node.getAttribute("width"));
+  const height = imageDimension(node.getAttribute("height"));
+  node.removeAttribute("width");
+  node.removeAttribute("height");
+  if (node.nodeName === "IMG") {
+    for (const [name, value] of Object.entries(authoredSizeStyle(width, height) ?? {}))
+      (node as HTMLElement).style.setProperty(name, String(value));
     for (const name of SCHEME_SOURCES) {
       const url = node.getAttribute(name);
       if (url !== null && !ALLOWED_URI_REGEXP.test(url) && !/^data:image\//i.test(url))
         node.removeAttribute(name);
     }
+  }
   if (node.nodeName === "INPUT") {
     // As in rehype-sanitize's default schema, every input is a checkbox that can't be ticked.
     node.setAttribute("type", "checkbox");

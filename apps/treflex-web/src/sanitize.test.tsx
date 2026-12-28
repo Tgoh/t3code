@@ -3,6 +3,7 @@ import { flush } from "solid-js";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Markdown } from "./Markdown";
+import { sanitizeFileHtml } from "./sanitize";
 import { featureTree, setField } from "./testing/featureTree";
 
 const picture = (sources: string) =>
@@ -28,6 +29,32 @@ function show(text: string) {
   };
   return { host, setMode, src: () => host.querySelector("img")!.getAttribute("src"), dispose };
 }
+
+it("keeps a titled note's role in a file, and no other role", () => {
+  expect(
+    sanitizeFileHtml('<blockquote role="note" data-markdown-alert="tip">a</blockquote>'),
+  ).toContain('role="note"');
+  expect(sanitizeFileHtml('<p role="alert">a</p>')).toBe("<p>a</p>");
+});
+
+it("limits an HTML image to the width or height it asks for, and takes both as its shape", () => {
+  const styleOf = (size: string) => {
+    const page = show(`<details><img src="https://x.dev/a.png" alt="" ${size}></details>`);
+    const { width, maxWidth, maxHeight, aspectRatio } = page.host.querySelector("img")!.style;
+    page.dispose();
+    return { width, maxWidth, maxHeight, aspectRatio };
+  };
+  const none = { width: "", maxWidth: "", maxHeight: "", aspectRatio: "" };
+  expect(styleOf('width="48"')).toEqual({ ...none, maxWidth: "min(100%, 30rem, 48px)" });
+  expect(styleOf('height="20px"')).toEqual({ ...none, maxHeight: "min(30rem, 20px)" });
+  expect(styleOf('width="200" height="100"')).toEqual({
+    ...none,
+    width: "200px",
+    maxWidth: "min(100%, 30rem, 60rem)",
+    aspectRatio: "200 / 100",
+  });
+  expect(styleOf('width="50%" height="0"')).toEqual(none);
+});
 
 describe("a <picture>", () => {
   it("shows the image for the theme, and follows a change without redrawing the text", async () => {
