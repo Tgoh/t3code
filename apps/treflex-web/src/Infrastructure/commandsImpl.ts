@@ -725,6 +725,14 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
       return void (await run(updateProject({ ...common, archived: false })));
     case "rename":
       return void (await run(updateProject({ ...common, title: command.Title })));
+    case "icon":
+      return void (await run(
+        updateProject({
+          ...common,
+          faviconPath: command.FaviconPath,
+          projectIcon: command.ProjectIcon,
+        }),
+      ));
     case "delete":
       return void (await run(
         deleteProject({
@@ -753,6 +761,7 @@ export const searchEntriesImpl = implementation(searchEntriesEffect, async (inpu
         .replace(/[\uD800-\uDBFF]$/, ""),
       limit: input.Limit,
       ...(input.Kind === undefined ? {} : { kind: input.Kind }),
+      ...(input.ImagesOnly === true ? { imageOnly: true } : {}),
     }),
     action?.signal,
   );

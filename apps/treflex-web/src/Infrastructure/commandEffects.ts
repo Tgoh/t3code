@@ -3,6 +3,7 @@ import type {
   AssetResource,
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
+  ProjectIconOverride,
   SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
@@ -347,6 +348,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
+  | { Kind: "icon"; FaviconPath: string | null; ProjectIcon: ProjectIconOverride | null }
   | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number };
 
 interface IProjectCommandEffect extends Effect {
@@ -390,6 +392,7 @@ interface ISearchEntriesEffect extends Effect {
   Query: string;
   Limit: number;
   Kind?: "file";
+  ImagesOnly?: boolean;
 }
 
 export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEntries>(

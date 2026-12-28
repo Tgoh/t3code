@@ -4,6 +4,7 @@ import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   isProviderAvailable,
   isProviderCheckoutInvestigationCapable,
+  type ProjectId,
   type ProviderDriverKind,
   resolveReportedProviderEnabled,
   type ServerProvider,
@@ -41,13 +42,19 @@ export interface IModelChoice {
 const settingsOf = (config: IWireServerConfig) => config.settings as unknown as ServerSettings;
 const providersOf = (config: IWireServerConfig) => config.providers as readonly ServerProvider[];
 
-const enabledIn = (config: IWireServerConfig, provider: ServerProvider) =>
-  resolveReportedProviderEnabled(settingsOf(config), null, provider);
+const enabledIn = (
+  config: IWireServerConfig,
+  provider: ServerProvider,
+  projectId: string | null = null,
+) => resolveReportedProviderEnabled(settingsOf(config), projectId as ProjectId | null, provider);
 
-function threadProviders(config: IWireServerConfig): IProviderOption[] {
+function threadProviders(
+  config: IWireServerConfig,
+  projectId: string | null = null,
+): IProviderOption[] {
   const enabled = new Set<string>(
     providersOf(config)
-      .filter((provider) => enabledIn(config, provider))
+      .filter((provider) => enabledIn(config, provider, projectId))
       .map((provider) => provider.instanceId),
   );
   return providerOptions(config).filter((provider) => enabled.has(provider.InstanceId));
@@ -73,11 +80,17 @@ function effectiveModel(
   return model === undefined || model === selection.model ? selection : { ...selection, model };
 }
 
-function providerNote(config: IWireServerConfig, instanceId: string): string {
+function providerNote(
+  config: IWireServerConfig,
+  instanceId: string,
+  projectId: string | null,
+): string {
   const provider = providersOf(config).find((held) => held.instanceId === instanceId);
   if (provider === undefined) return "This provider is not available on this environment.";
   const name = provider.displayName ?? provider.instanceId;
-  return enabledIn(config, provider) ? `${name} is unavailable.` : `${name} is turned off.`;
+  return enabledIn(config, provider, projectId)
+    ? `${name} is unavailable.`
+    : `${name} is turned off.`;
 }
 
 function unusable(
@@ -92,15 +105,19 @@ function unusable(
   return providerOptions({ ...config, providers })[0];
 }
 
-export function defaultModelChoice(config: IWireServerConfig): IModelChoice {
-  const Providers = threadProviders(config);
+/** For a project, `config` holds the settings as the project resolves them. */
+export function defaultModelChoice(
+  config: IWireServerConfig,
+  projectId: string | null = null,
+): IModelChoice {
+  const Providers = threadProviders(config, projectId);
   const saved = config.settings.defaultModelSelection as IWireModelSelection | null;
   const selection =
     saved ??
     (projectProviderDefault(
       providersOf(config),
       settingsOf(config),
-      null,
+      projectId as ProjectId | null,
     ) as IWireModelSelection | null);
   if (selection === null) return { Providers, Selection: null, Note: null };
   const provider = providerOf(Providers, selection);
@@ -109,7 +126,7 @@ export function defaultModelChoice(config: IWireServerConfig): IModelChoice {
       Providers,
       Selection: selection,
       Unusable: unusable(config, Providers, selection),
-      Note: saved === null ? null : providerNote(config, selection.instanceId),
+      Note: saved === null ? null : providerNote(config, selection.instanceId, projectId),
     };
   }
   const effective = effectiveModel(provider, selection);

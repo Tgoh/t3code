@@ -1484,6 +1484,7 @@ const PROJECT_FAILURES: Partial<Record<IProjectCommand["Kind"], string>> = {
   archive: "Failed to archive project",
   unarchive: "Failed to unarchive project",
   rename: "Failed to rename project",
+  icon: "Failed to update project icon",
   delete: "Failed to remove project",
 };
 
