@@ -66,10 +66,17 @@ import {
 } from "./navigation";
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
+import { RecentThreadSwitcher } from "./RecentThreadSwitcher";
 import Root from "./Root";
 import { PageFailed } from "./PageFailed";
 import { SettingsView } from "./SettingsView";
-import { createKeyDispatcher, inBrowserPanel, runPanelShortcut, terminalOwner } from "./shortcuts";
+import {
+  createKeyDispatcher,
+  inBrowserPanel,
+  runConversationCommand,
+  runPanelShortcut,
+  terminalOwner,
+} from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { shownSidebarWidth } from "./sidebarWidth";
@@ -388,6 +395,11 @@ const EnvironmentViewBody = () => {
         void dispatch(regenerateTitles, environment, [threadId]);
         return true;
       }
+      case "thread.toggleRead":
+        return !overlays.open() && runConversationCommand(command);
+      case "thread.previousTurn":
+      case "thread.nextTurn":
+        return !event.isComposing && event.keyCode !== 229 && runConversationCommand(command);
       default:
         return (
           runPanelShortcut(
@@ -592,6 +604,7 @@ const EnvironmentViewBody = () => {
               />
             </Show>
             <EnvironmentMain state={environmentState().Local.Dictation} />
+            <RecentThreadSwitcher state={environmentState().Replica.Shell} />
             <CloneToasts />
             <For each={paletteSessions()}>
               {(session) => (

@@ -954,6 +954,7 @@ function UserRow(props: IRowProps) {
     <article
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
+      data-user-message
       onCopy={(event) => copyWithRecords(event, records(), source())}
     >
       <Show when={message()?.freshContext}>

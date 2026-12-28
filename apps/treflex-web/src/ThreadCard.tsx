@@ -192,7 +192,7 @@ export const STATUS_LABEL: Record<IShownStatus, string> = {
 
 const BACKGROUND_LABEL = "Background work running";
 
-function StatusIcon(props: { status: IShownStatus }) {
+export function StatusIcon(props: { status: IShownStatus }) {
   return (
     <Switch>
       <Match when={isConnection(props.status)}>
