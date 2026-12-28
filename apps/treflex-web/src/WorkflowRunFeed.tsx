@@ -30,7 +30,17 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { textDirection } from "@t3tools/shared/textDirection";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+  useContext,
+} from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { useTick } from "./AgentElapsed";
@@ -46,8 +56,8 @@ import {
   Moon,
   Square,
 } from "./icons";
+import { workflowsView } from "./Infrastructure/address";
 import { Markdown } from "./Markdown";
-import { useNavigation } from "./navigation";
 import { openView } from "./Settings";
 import { statusInput } from "./Shell";
 import { modelDisplay } from "./ThreadSession";
@@ -55,6 +65,7 @@ import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Presence } from "./ui/Presence";
 import {
+  OpenRunThread,
   RelativeLabel,
   WorkflowChip,
   WorkflowReferenceChip,
@@ -184,13 +195,7 @@ export function WorkflowRunFeed(props: {
     sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope);
   const busy = useInFlight([resumeRun, cancelRun], () => environmentState());
   const openRun = (runId: string) =>
-    void dispatch(openView, environment, {
-      Kind: "workflows",
-      Queue: false,
-      Run: runId,
-      Detail: false,
-      Env: null,
-    });
+    void dispatch(openView, environment, workflowsView({ Run: runId }));
 
   const references = () => data()?.references ?? [];
   const feed = createMemo(() => {
@@ -1358,7 +1363,7 @@ function AnswerCard(props: { beat: WorkflowBeat; length: string }) {
 }
 
 function AgentCard(props: { beat: WorkflowBeat }) {
-  const navigation = useNavigation();
+  const openThread = useContext(OpenRunThread);
   const agent = useStepAgent(() => props.beat);
   const [all, setAll] = createSignal(false);
   const under = () => props.beat.status === "running";
@@ -1410,7 +1415,7 @@ function AgentCard(props: { beat: WorkflowBeat }) {
                 <Button
                   size="compact"
                   variant="ghost-muted"
-                  onClick={() => navigation.goToThread(thread().threadId)}
+                  onClick={(event) => openThread(thread().threadId, event.currentTarget)}
                 >
                   {under() ? "Watch live" : "Transcript"}
                   <ArrowUpRight />

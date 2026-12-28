@@ -28,6 +28,7 @@ import {
 
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
+import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
@@ -896,6 +897,7 @@ const ThreadConversationBody = (
           <For each={threadPendingOtherIds()}>
             {(id) => <UnansweredRequest state={threadState().RuntimeRequests[id]!} />}
           </For>
+          <ChildThreadApprovals />
           <Show when={!readOnly()} fallback={<ProviderSubagentBar />}>
             <Show
               when={threadPendingQuestionIds()[0]}
@@ -980,6 +982,24 @@ const SidePane = (props: { state: IOpenThread; onClose: () => void }) => {
   return (
     <OpenThread value={props.state}>
       <SidePaneBody2 onClose={props.onClose} />
+    </OpenThread>
+  );
+};
+
+/** A thread's conversation and message box alone, for a page that shows it under a header of its own. */
+export const EmbeddedThread = (props: { state: IOpenThread }) => {
+  const environmentState = useEntity(useProvider(Environment));
+  return (
+    <OpenThread value={props.state}>
+      <Show when={environmentState().Local.ThreadSessions[props.state.ThreadId]} keyed>
+        {(session) => (
+          <ThreadSession value={session}>
+            <FileDropSection>
+              <ThreadConversation state={session} />
+            </FileDropSection>
+          </ThreadSession>
+        )}
+      </Show>
     </OpenThread>
   );
 };

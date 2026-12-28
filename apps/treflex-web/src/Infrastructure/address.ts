@@ -14,7 +14,24 @@ export type IAddressView =
       Detail: boolean;
       /** The environment a link named, which can be this one; null for this one. */
       Env: string | null;
+      /** The run's agent thread shown in place of the run. */
+      Pane: string | null;
     };
+
+export type IWorkflowsView = Extract<IAddressView, { Kind: "workflows" }>;
+
+/** The Workflows page on all runs, or on what `more` says. */
+export const workflowsView = (
+  more: Partial<Omit<IWorkflowsView, "Kind">> = {},
+): IWorkflowsView => ({
+  Kind: "workflows",
+  Queue: false,
+  Run: null,
+  Detail: false,
+  Env: null,
+  Pane: null,
+  ...more,
+});
 
 /** What the address holds: the thread, or the unsent new thread and its project, and the page over it. */
 export interface IAddress {
@@ -68,13 +85,14 @@ const viewOf = (params: URLSearchParams): IAddressView | null => {
   if (params.has("usage")) return { Kind: "usage" };
   if (!params.has("workflows")) return null;
   const queue = params.get("workflows") === "queue";
-  return {
-    Kind: "workflows",
+  const run = shortParam(params.get("run"));
+  return workflowsView({
     Queue: queue,
-    Run: shortParam(params.get("run")),
+    Run: run,
     Detail: queue && params.get("detail") === "run",
     Env: shortParam(params.get("env")),
-  };
+    Pane: run === null ? null : shortParam(params.get("pane")),
+  });
 };
 
 const readAddress = (): IAddress => {
@@ -88,7 +106,7 @@ const readAddress = (): IAddress => {
   };
 };
 
-const VIEW_KEYS = ["settings", "usage", "workflows", "run", "detail", "env"];
+const VIEW_KEYS = ["settings", "usage", "workflows", "run", "detail", "env", "pane"];
 
 function writeView(params: URLSearchParams, view: IAddressView) {
   if (view.Kind === "settings") params.set("settings", view.Page);
@@ -98,7 +116,15 @@ function writeView(params: URLSearchParams, view: IAddressView) {
     if (view.Run !== null) params.set("run", view.Run);
     if (view.Detail) params.set("detail", "run");
     if (view.Env !== null) params.set("env", view.Env);
+    if (view.Pane !== null) params.set("pane", view.Pane);
   }
+}
+
+/** The address of a page on its own, for a link that can open in another tab. */
+export function viewHref(view: IAddressView): string {
+  const params = new URLSearchParams();
+  writeView(params, view);
+  return `/?${params}`;
 }
 
 export const addressImpl = implementation(address, readAddress);
@@ -112,7 +138,7 @@ export const writeAddressImpl = implementation(writeAddressEffect, ({ Address, P
   if (Address.View !== null) writeView(url.searchParams, Address.View);
   if (url.href === location.href) return;
   if (Push) history.pushState(Step === true ? STEP : null, "", url);
-  else history.replaceState(null, "", url);
+  else history.replaceState(history.state, "", url);
 });
 
 const STEP = "treflex-step";

@@ -266,6 +266,35 @@ describe("Markdown", () => {
     vi.unstubAllGlobals();
   });
 
+  it("links a workflow run to its page here, from Markdown and from raw HTML", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown
+            text={
+              "[run](/workflows?env=env-1&run=r1)\n\n" +
+              '<p><a href="/workflows?env=env-1&amp;run=r2">raw</a></p>\n\n' +
+              '<p><a href="https://x.dev" data-workflow-href="/workflows?env=e&amp;run=r3">web</a></p>'
+            }
+            fromUser={false}
+          />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    const links = [...host.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/?workflows=&run=r1&env=env-1",
+      "/?workflows=&run=r2&env=env-1",
+      "https://x.dev",
+    ]);
+    expect(links[2]!.hasAttribute("data-workflow-href")).toBe(false);
+    dispose();
+  });
+
   it("ticks a previewed file's tasks among raw HTML, keeping what's on the page", () => {
     const spanning =
       "<details>\n\n- [ ] a\n  - [x] b\n\n</details>\n\n<input type=checkbox>\n\n- [ ] c\n";

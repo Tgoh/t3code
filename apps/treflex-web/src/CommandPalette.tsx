@@ -57,6 +57,7 @@ import {
   Workflow,
 } from "./icons";
 import { openView, workflowsOn } from "./Settings";
+import { workflowsView } from "./Infrastructure/address";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { openPullRequests } from "./LinkedPullRequests";
 import { openLinkDialog } from "./LinkPullRequestDialog";
@@ -75,7 +76,13 @@ import Shell, {
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
-import { activeProjects, currentProjectId, newThread, subagentsHost } from "./Environment";
+import {
+  activeProjects,
+  commandThreadId,
+  currentProjectId,
+  newThread,
+  subagentsHost,
+} from "./Environment";
 import { projectSort } from "./Preferences";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -137,7 +144,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const threads = createMemo(() =>
     shellSidebarThreads().filter((thread) => thread.archivedAt == null),
   );
-  const selected = () => environmentState().Local.SelectedThreadId;
+  const selected = useSelect(commandThreadId, environment);
 
   const runs = new Map<string, () => void>();
   const keepsOpen = new Set<string>();
@@ -299,15 +306,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
       });
     }
     if (environmentWorkflowsOn() === true) {
-      run("action:workflows", () =>
-        dispatch(openView, environment, {
-          Kind: "workflows",
-          Queue: false,
-          Run: null,
-          Detail: false,
-          Env: null,
-        }),
-      );
+      run("action:workflows", () => dispatch(openView, environment, workflowsView()));
       items.push({
         Value: "action:workflows",
         Title: "Open workflows",

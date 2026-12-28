@@ -41,7 +41,7 @@ import {
   type IDiagnosticsPage,
   openDiagnostics,
 } from "./DiagnosticsPage";
-import type { IEnvironment } from "./Environment";
+import { followLive, type IEnvironment } from "./Environment";
 import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
 import {
   type IAddress,
@@ -158,13 +158,21 @@ export const openView = action(function* openView(
   if (covered && view === null) yield* handOff(visitShown(draft.Replica.Shell, { Again: true }));
 });
 
+const paneOf = (view: IAddressView | null) => (view?.Kind === "workflows" ? view.Pane : null);
+
 /** Opens or closes a page without the visit closing one makes, for a caller that shows a thread. */
 export function* showView(draft: IEnvironment, view: IAddressView | null): ActionGenerator {
   const next: IAddressView | null =
     view?.Kind === "settings" ? { Kind: "settings", Page: builtSettingsPage(view.Page) } : view;
+  const pane = paneOf(draft.Local.View);
   draft.Local.View = next;
   const workflows = draft.Local.WorkflowsPage;
   if (yield* placePages(draft, next)) yield* loadPages(draft);
+  if (paneOf(next) !== pane) {
+    const page = draft.Local.WorkflowsPage;
+    if (page !== null) page.LostPane = null;
+    yield* followLive(draft);
+  }
   if (next === null) return;
   if (next.Kind === "workflows" && workflows !== null) {
     yield* followWorkflows(draft);
@@ -324,12 +332,12 @@ export const openRunDetail = action(function* openRunDetail(
   if (view?.Kind !== "workflows") return;
   // The entry underneath names the run first: a pick isn't in the address, so going back would
   // land on whichever run it named before.
-  const under: IAddressView = { ...view, Run: runId, Detail: false };
+  const under: IAddressView = { ...view, Run: runId, Detail: false, Pane: null };
   yield* writeAddressEffect({
     Address: addressOf(draft, draft.Local.SelectedThreadId, under),
     Push: false,
   });
-  yield* showView(draft, { ...view, Run: runId, Detail: true });
+  yield* showView(draft, { ...under, Detail: true });
   yield* syncAddress(draft, "step");
 });
 
@@ -338,7 +346,22 @@ export const closeRunDetail = action(function* closeRunDetail(
 ): ActionGenerator {
   const view = draft.Local.View;
   if (view?.Kind !== "workflows" || !view.Detail || (yield* stepBackEffect())) return;
-  yield* showView(draft, { ...view, Detail: false });
+  yield* showView(draft, { ...view, Detail: false, Pane: null });
+  yield* syncAddress(draft, false);
+});
+
+// Follows togglePane and onCloseLinked in apps/web/src/components/workflows/WorkflowsPage.tsx.
+/** Shows a thread of a run in place of the run, or with none, goes back to what it covered. */
+export const showPane = action(function* showPane(
+  draft: IEnvironment,
+  pane: { RunId: string; ThreadId: string } | null,
+): ActionGenerator {
+  const view = draft.Local.View;
+  if (view?.Kind !== "workflows") return;
+  yield* showView(
+    draft,
+    pane === null ? { ...view, Pane: null } : { ...view, Run: pane.RunId, Pane: pane.ThreadId },
+  );
   yield* syncAddress(draft, false);
 });
 

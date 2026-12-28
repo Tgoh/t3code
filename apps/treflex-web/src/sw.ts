@@ -38,9 +38,16 @@ export function serviceWorker(build: WorkerBuild) {
   const networkWaitMs = 3000;
   const files = new Set(build.files);
 
+  // The server answers a file a rebuild removed with the app's page and a 200.
+  const isFallback = (path: string, response: Response) =>
+    path !== index &&
+    !path.endsWith(".html") &&
+    response.headers.get("content-type")?.startsWith("text/html") === true;
+
   const fetchOk = async (path: string) => {
     const response = await fetch(path, { cache: "no-cache" });
     if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+    if (isFallback(path, response)) throw new Error(`${path}: missing from the build`);
     return response;
   };
 
@@ -55,7 +62,7 @@ export function serviceWorker(build: WorkerBuild) {
         const path = new URL(request.url).pathname;
         if (!path.startsWith("/assets/") || !files.has(path) || (await cache.match(path))) continue;
         const response = await older.match(request);
-        if (response) await cache.put(path, response);
+        if (response && !isFallback(path, response)) await cache.put(path, response);
       }
     }
   };
@@ -79,7 +86,7 @@ export function serviceWorker(build: WorkerBuild) {
     const hit = await caches.match(path);
     if (hit) return hit;
     const response = await fetch(request);
-    if (response.ok) await store(path, response.clone());
+    if (response.ok && !isFallback(path, response)) await store(path, response.clone());
     return response;
   };
 

@@ -3,7 +3,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { X } from "./icons";
-import type { IAddressView } from "./Infrastructure/address";
+import { type IAddressView, workflowsView } from "./Infrastructure/address";
 import { openView, workflowsOn } from "./Settings";
 import { SidebarToggle } from "./Sidebar";
 import { Button } from "./ui/Button";
@@ -17,14 +17,6 @@ import WorkflowsPage, { type IWorkflowsPage, workflowInbox } from "./WorkflowsPa
 
 const GUIDE_URL = "https://github.com/pingdotgg/t3code/blob/main/docs/user/workflows.md";
 const LINK = "cursor-pointer underline underline-offset-2 hover:text-foreground";
-
-const runsView = (queue: boolean): IAddressView => ({
-  Kind: "workflows",
-  Queue: queue,
-  Run: null,
-  Detail: false,
-  Env: null,
-});
 
 function WorkflowsViewBody() {
   const environment = useProvider(Environment);
@@ -64,7 +56,7 @@ function WorkflowsViewBody() {
               value={[pageState().Queue ? "queue" : "all"]}
               onValueChange={([next]) => {
                 if (next !== undefined && (next === "queue") !== pageState().Queue)
-                  show(runsView(next === "queue"));
+                  show(workflowsView({ Queue: next === "queue" }));
               }}
             >
               <Toggle value="queue">Needs you</Toggle>
@@ -87,7 +79,7 @@ function WorkflowsViewBody() {
           {(name) => (
             <WorkflowsEmpty title={`${name()} is not connected`}>
               This link is to a run on another server.{" "}
-              <button type="button" class={LINK} onClick={() => show(runsView(false))}>
+              <button type="button" class={LINK} onClick={() => show(workflowsView())}>
                 Show this server's runs
               </button>
             </WorkflowsEmpty>

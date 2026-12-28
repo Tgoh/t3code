@@ -76,12 +76,10 @@ For Tam to pick from: cancelling a running push; host pressure warnings; drag-to
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox and runs are done.
-  1. Links in: a workflow step in a thread and `/workflows?…` links in Markdown open the run, an agent's thread opens beside its run, and the L key.
-  2. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
-  3. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
-  4. A run's linked issues and pull requests beside it, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
-- **A subagent's approval above its parent's message box,** with Decline and Approve (`ChildThreadApprovals.tsx` in `apps/web/src/components/chat`).
+- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox, runs, links in and agents' threads are done.
+  1. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
+  2. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
+  3. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and this from running at once.
   - Browser tab, still to come: opening a script's preview URL, a thread's servers, links and an HTML or PDF file in the tab. Not tried on a real iPhone: typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, a page's select menus and dialogs, and the floating player (dragging it by its dot, resizing it, and tapping the dot for its buttons).

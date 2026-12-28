@@ -1,7 +1,9 @@
-import { settled } from "treflex";
+import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { closeRunDetail, openRunDetail } from "./Settings";
+import { commandThreadId, openSideThread } from "./Environment";
+import { closeRunDetail, openRunDetail, showPane } from "./Settings";
+import { THREAD_ID } from "./testing/threadFixture";
 import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
 import {
   answerQuestion,
@@ -26,6 +28,11 @@ const picked = (app: IApp) => inbox(app).Selected?.runId ?? null;
 const askKey = (app: IApp) => inbox(app).Selected!.ask!.key;
 const following = (app: IApp) =>
   app.runtime.resources().some((row) => row.key === "Workflows/Runs");
+const threadStreams = (app: IApp) =>
+  app.runtime
+    .resources()
+    .filter((row) => row.key === "Thread/Stream")
+    .map((row) => (row.params as unknown as { ThreadId: string }).ThreadId);
 const answer = async (app: IApp, choice: string) => {
   await app.runtime.dispatch(answerQuestion, app.envId(), askKey(app), choice);
   await settled();
@@ -192,6 +199,93 @@ describe("the Workflows page", () => {
     expect(picked(app)).toBe("b");
     await app.runtime.dispatch(chooseWorkflow, app.page().$Id, "issue-triage");
     expect(inbox(app).Queue.map((row) => row.runId)).toEqual(["a"]);
+  });
+
+  it("follows an agent's thread while it's shown, and leaves it with its run", async () => {
+    const app = await workflowsApp();
+    await app.open();
+    await app.show(false);
+    await app.sendRuns(two);
+    const entries = app.address.history.entries.length;
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    await settled();
+    expect(threadStreams(app)).toEqual([THREAD_ID, "agent-1"]);
+    expect(app.environment().Local.SelectedThreadId).toBe(THREAD_ID);
+    expect(app.address.view).toMatchObject({ Run: "a", Pane: "agent-1" });
+    expect(app.address.history.entries).toHaveLength(entries);
+
+    const row = (runId: string) => inbox(app).Queue.find((held) => held.runId === runId)!.key;
+    await app.runtime.dispatch(pickRow, app.page().$Id, row("a"));
+    await settled();
+    expect(app.address.view).toMatchObject({ Pane: "agent-1" });
+    await app.runtime.dispatch(pickRow, app.page().$Id, row("b"));
+    await settled();
+    expect(app.address.view).toMatchObject({ Pane: null });
+    expect(threadStreams(app)).toEqual([THREAD_ID]);
+
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "b", ThreadId: "agent-2" });
+    await app.go(-1);
+    expect(app.page()).toBeNull();
+    expect(threadStreams(app)).toEqual([THREAD_ID]);
+  });
+
+  it("opens a subagent of an agent's thread in the main view, not beside the thread the page covers", async () => {
+    const app = await workflowsApp();
+    await app.open();
+    await app.show(false);
+    await app.sendRuns(two);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    await app.runtime.dispatch(openSideThread, app.envId(), "sub", "primary");
+    await settled();
+    expect(app.page()).toBeNull();
+    expect(app.environment().Local.SelectedThreadId).toBe("sub");
+    expect(app.environment().Local.ThreadSessions[THREAD_ID]!.Panels.Right.Surfaces).toEqual([]);
+    expect(threadStreams(app)).toEqual(["sub"]);
+  });
+
+  it("gives the palette and the thread shortcuts no thread to act on while it covers one", async () => {
+    const app = await workflowsApp();
+    await app.open();
+    const target = () => app.runtime.select(commandThreadId, app.environment());
+    expect(target()).toBe(THREAD_ID);
+    await app.show(false);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    expect(target()).toBeNull();
+    await app.go(-1);
+    expect(target()).toBe(THREAD_ID);
+  });
+
+  it("says a run's thread is gone once, without asking the server for it again", async () => {
+    const app = await workflowsApp();
+    await app.show(false);
+    await app.sendRuns(two);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "gone" });
+    await settled();
+    const thread = app.environment().Replica.OpenThreads["gone"]!;
+    await fireResource(app.runtime, thread, "Thread/Stream", { Missing: true });
+    await settled();
+    expect(app.page().LostPane).toBe("gone");
+    expect(threadStreams(app)).toEqual([]);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    await settled();
+    expect(app.page().LostPane).toBeNull();
+    expect(threadStreams(app)).toEqual(["agent-1"]);
+  });
+
+  it("goes back from a thread opened over a question's run to the run, then the question", async () => {
+    const app = await workflowsApp();
+    await app.show(true);
+    await app.sendRuns(two);
+    const entries = app.address.history.entries.length;
+    await app.runtime.dispatch(openRunDetail, app.envId(), "a");
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    await app.runtime.dispatch(showPane, app.envId(), null);
+    expect(app.page().RunOpen).toBe(true);
+    await app.runtime.dispatch(closeRunDetail, app.envId());
+    await settled();
+    expect(app.page().RunOpen).toBe(false);
+    expect(app.address.view).toMatchObject({ Run: "a", Detail: false, Pane: null });
+    expect(app.address.history.entries).toHaveLength(entries + 1);
   });
 
   it("says why a run couldn't be cancelled", async () => {
