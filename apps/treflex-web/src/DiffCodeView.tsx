@@ -12,6 +12,7 @@ import {
   type IPlacedMark,
   type IShownFile,
 } from "./DiffViewer";
+import type { IFieldVoice } from "./FieldDictation";
 import { newNoteId } from "./FileNotes";
 import { LineNote, LineNoteDraft } from "./LineNote";
 
@@ -36,6 +37,8 @@ export interface IDiffNotes {
   /** Puts the note in the message, as `record` on the lines it's on now. An empty one is a quote. */
   Finish: (record: ReviewCommentContextRecord, text: string) => void;
   Delete: (id: string) => void;
+  /** Dictates the comment being written. */
+  Voice?: IFieldVoice | undefined;
 }
 
 interface IPlacedNotes {
@@ -167,6 +170,8 @@ export default function DiffCodeView(
                   onComment={(text) => props.notes.Finish(note().Record, text)}
                   onQuote={(text) => props.notes.Finish(note().Record, text)}
                   onCancel={() => props.notes.Cancel()}
+                  voice={props.notes.Voice}
+                  submitting={() => ({ Kind: "diffNote", Record: note().Record })}
                   focusOnMount={untrack(() => takesFocus(note().Record.contextId))}
                 />
               </div>

@@ -190,6 +190,7 @@ import {
   recording,
   refuseTranscript,
 } from "./Dictation";
+import { applyFieldTranscript, fieldText } from "./DictationFields";
 import type { IWireProject } from "./Infrastructure/wire";
 import { isUnanswered, ServerError } from "./Infrastructure/serverError";
 import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
@@ -2091,9 +2092,13 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"SideChat/Requested"(draft, message) {
     yield* handOff(startSideChat(draft, { ...message }));
   },
-  *"Dictation/Commit"(draft, { ThreadId, Spoken, Mode, Approvals, Follow }) {
+  *"Dictation/Commit"(draft, { ThreadId, Field, Submit, Spoken, Mode, Approvals, Follow }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
+    const gone =
+      session === undefined ||
+      (Field !== null && (yield* select(fieldText(Field), session)) === null);
+    if (gone) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId, Field));
+    else if (Field !== null) yield* handOff(applyFieldTranscript(session, Field, Spoken, Submit));
     else yield* handOff(applyTranscript(session, Spoken, Mode, Approvals, Follow));
   },
   *"Dictation/Attached"(draft, { ThreadId, Mode, Approvals, Follow }) {

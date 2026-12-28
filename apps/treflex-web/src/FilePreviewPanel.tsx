@@ -30,6 +30,7 @@ import { downloadUrl, fetchFile, useFileDownload, useFreshUrl } from "./fileDown
 import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
 import { type createFileFocus, OfferFocus } from "./fileFocus";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
+import { useFieldVoice } from "./FieldDictation";
 import type { IFileNotes } from "./FileCodeView";
 import {
   beginNote,
@@ -938,8 +939,12 @@ function WorkspaceFile(props: {
   });
   const panel = untrack(() => props.panel.$Id);
   const shown = createMemo(() => shownNotes(sessionState(), props.panel, text()?.Contents ?? ""));
+  const voice = useFieldVoice(
+    () => props.panel.Note && { Kind: "fileNote", NoteId: props.panel.Note.Id },
+  );
   const notes = (): IFileNotes => ({
     Shown: shown(),
+    Voice: voice,
     Begin: (note, contents) => void dispatch(beginNote, session, panel, note, contents),
     Write: (text) => void dispatch(writeNote, session, panel, text),
     Cancel: () => void dispatch(dropNote, session, panel),

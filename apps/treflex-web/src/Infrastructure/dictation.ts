@@ -50,15 +50,28 @@ export interface ITranscript {
   Locale: string;
 }
 
+/** What in a thread a transcript goes into, when it isn't the message box. */
+export type IDictationField =
+  | { Kind: "answer"; RequestId: string; QuestionId: string }
+  | { Kind: "diffNote" | "fileNote"; NoteId: string };
+
+/** Names a draft that can be dictated into; without a `field` it's the thread's message. */
+export function draftOwner(threadId: string, field?: IDictationField | null): string {
+  if (field == null) return threadId;
+  const name = field.Kind === "answer" ? [field.RequestId, field.QuestionId] : [field.NoteId];
+  return JSON.stringify([threadId, field.Kind, ...name]);
+}
+
 export interface IDictationRequest {
   ThreadId: string;
+  Field?: IDictationField | undefined;
   Draft: IDictationDraft;
   Options: SpeechTranscriptionOptions;
   Streaming: boolean;
 }
 
 /** A recording that is attached to the draft rather than transcribed. */
-export type IRecordingRequest = Pick<IDictationRequest, "ThreadId" | "Draft">;
+export type IRecordingRequest = Pick<IDictationRequest, "ThreadId" | "Field" | "Draft">;
 
 export type IDictationMessage =
   | {
@@ -68,7 +81,12 @@ export type IDictationMessage =
       Error: string | null;
       ErrorAction: VoiceInputState["errorAction"];
     }
-  | { Kind: "commit"; ThreadId: string; Spoken: ITranscript }
+  | {
+      Kind: "commit";
+      ThreadId: string;
+      Field?: IDictationField | undefined;
+      Spoken: ITranscript;
+    }
   /** The recording is in the draft's attachments. */
   | { Kind: "attached"; ThreadId: string };
 
@@ -87,8 +105,8 @@ declare module "treflex" {
       methods: {
         start(request: IDictationRequest): void;
         record(request: IRecordingRequest): void;
-        /** The recording thread's draft as edited while recording. */
-        edit(threadId: string, draft: IDictationDraft): void;
+        /** The recorded draft as edited while recording. */
+        edit(threadId: string, draft: IDictationDraft, field?: IDictationField): void;
         stop(): void;
         cancel(): void;
       };
@@ -247,14 +265,16 @@ export interface IDictationPlatform {
 }
 
 /**
- * One microphone for the whole client. The recording belongs to the thread that started it,
- * so it keeps going when another thread is selected and its transcript lands in that thread's draft.
+ * One microphone for the whole client. The recording belongs to the draft that started it,
+ * so it keeps going when another thread is selected and its transcript lands in that draft.
  */
 export function createDictation(
   makePlatform: (hooks: IDictationHooks) => IDictationPlatform,
   emit: (message: IDictationMessage) => void,
 ) {
   let request: IDictationRequest | IRecordingRequest | null = null;
+  const owns = (threadId: string, field: IDictationField | undefined) =>
+    request !== null && draftOwner(request.ThreadId, request.Field) === draftOwner(threadId, field);
   const transcribed = () => (request !== null && "Options" in request ? request : null);
   let level = 0;
   let preview: SpeechStreamText | null = null;
@@ -299,25 +319,31 @@ export function createDictation(
     // The composer stays editable while recording and reports each edit, so this is the live draft.
     readDraft: () => {
       if (request === null) return null;
-      const { ThreadId, Draft } = request;
+      const { ThreadId, Field, Draft } = request;
       // The controller's own captured draft is private: it's the last one read before it records.
       if (!["recording", "transcribing", "post-processing"].includes(controller.currentState.phase))
         captured = Draft;
       return {
-        ownerKey: ThreadId,
+        ownerKey: draftOwner(ThreadId, Field),
         text: Draft.Text,
         selection: { start: Draft.Start, end: Draft.End },
       };
     },
     commitDraft: (_text, _selection, rebase) => {
       if (request === null || captured === null || prepared === null) return;
-      const empty = { ownerKey: request.ThreadId, text: "", selection: { start: 0, end: 0 } };
+      const { ThreadId, Field } = request;
+      const empty = {
+        ownerKey: draftOwner(ThreadId, Field),
+        text: "",
+        selection: { start: 0, end: 0 },
+      };
       // Put in an empty draft, the text is the transcript alone.
       const alone = rebase?.(empty);
       if (alone?.kind !== "commit") return;
       emit({
         Kind: "commit",
-        ThreadId: request.ThreadId,
+        ThreadId,
+        Field,
         Spoken: { Transcript: alone.text, Captured: captured, Locale: prepared.locale },
       });
     },
@@ -346,14 +372,14 @@ export function createDictation(
     start(next: IDictationRequest | IRecordingRequest): Promise<void> {
       if (disposed) return Promise.resolve();
       const state = controller.currentState;
-      if (voiceInputBlocksSubmission(state) && request?.ThreadId !== next.ThreadId)
+      if (voiceInputBlocksSubmission(state) && !owns(next.ThreadId, next.Field))
         return Promise.resolve();
       request = next;
       publish({ level: 0, preview: null });
       return controller.start();
     },
-    edit(threadId: string, draft: IDictationDraft) {
-      if (request?.ThreadId === threadId) request = { ...request, Draft: draft };
+    edit(threadId: string, draft: IDictationDraft, field?: IDictationField) {
+      if (request !== null && owns(threadId, field)) request = { ...request, Draft: draft };
     },
     stop: () => controller.stop(),
     cancel: () => controller.cancel(),
@@ -774,7 +800,7 @@ export const dictation: ResourceImplementation<"dictation"> = (_params, r) => {
   r.methods({
     start: (_ctx, request) => void session.start(request),
     record: (_ctx, request) => void session.start(request),
-    edit: (_ctx, threadId, draft) => session.edit(threadId, draft),
+    edit: (_ctx, threadId, draft, field) => session.edit(threadId, draft, field),
     stop: () => void session.stop(),
     cancel: () => session.cancel(),
   });
