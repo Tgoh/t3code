@@ -90,7 +90,6 @@ import {
   type IBrowserPage,
   pageOf,
   panelTabs,
-  recordVisit,
 } from "./Browser";
 import { openBrowserTabEffect } from "./Infrastructure/browserEffects";
 import {
@@ -4466,16 +4465,6 @@ export const openBrowserTab = action(function* openBrowserTab(
   sourceId: string | null = null,
 ): OpenGenerator {
   yield* openPage(draft, page, "Unable to open browser", sourceId);
-});
-
-// Follows openExternalLinkInPreview in apps/web/src/components/ChatMarkdown.tsx.
-/** Opens a link the person picked, which joins the project's recent pages. */
-export const openLinkInBrowserTab = action(function* openLinkInBrowserTab(
-  draft: IThreadSession,
-  url: string,
-): OpenGenerator {
-  const tabId = yield* openPage(draft, { Url: url }, "Unable to open link in browser");
-  if (tabId !== null) yield* handOff(recordVisit(draft.Browser, tabId, url));
 });
 
 // Follows openFileInPreview in apps/web/src/browser/openFileInPreview.ts.
