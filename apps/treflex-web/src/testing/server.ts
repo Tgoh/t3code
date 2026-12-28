@@ -132,6 +132,7 @@ export const storedPreferences: IPreferences = {
   RenderTable: true,
   RenderHtml: true,
   RenderMermaid: true,
+  EditorLinkOpened: false,
   DiffScope: "branch",
   DiffTreeOpen: false,
   DiffTreeWidth: null,

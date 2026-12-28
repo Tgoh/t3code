@@ -107,6 +107,7 @@ export {
   selectionKeyReducer,
 } from "../../web/node_modules/@betteroffice/xlsx/dist/headless.js";
 
+export { browserClientOs, type BrowserIdentity } from "../../web/src/connection/clientMetadata";
 export { type EncodeCanvas, encodeCanvasOnThisThread } from "../../web/src/lib/imageCanvas";
 export type {
   ImageWorkerResponse,

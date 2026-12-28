@@ -1,5 +1,5 @@
 import { changeRequestTerminologyFor } from "@t3tools/client-runtime/state/vcs";
-import type { VcsStatusResult } from "@t3tools/contracts";
+import type { EditorId, VcsStatusResult } from "@t3tools/contracts";
 import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
@@ -17,6 +17,9 @@ import {
 
 import { editorIcon } from "./editorIcons";
 import { editorLabel } from "./editors";
+import { openWithEditor } from "./Files";
+import { EditorLinkHint } from "./OpenInPicker";
+import { setPreferences } from "./Preferences";
 import { editorUnavailableReason } from "./remoteOpen";
 import Environment from "./Environment";
 import {
@@ -575,25 +578,34 @@ const Body = (props: IDetailsProps) => {
       ? "Open in editor"
       : `Open in ${editorLabel(preferred, navigator.platform)}`;
   };
-  // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx, whose editors run on the
-  // server's machine only when this client is on it.
+  // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx.
   const editorUnavailable = () =>
-    editorUnavailableReason(environmentOpenMode(), environmentState().Label);
+    editorUnavailableReason(
+      environmentOpenMode(),
+      environmentState().Label,
+      environmentEditors().Available,
+    );
+  /** This client is on the server's machine, so what the server opens shows here. */
+  const onHost = () => environmentOpenMode() === "local-exec";
   const closeMenu = () => setMenu(null);
   const toggleMenu = (kind: "editor" | "git", anchor: IMenuAnchor) => {
     if (menu()?.Anchor.Trigger === anchor.Trigger) closeMenu();
     else setMenu({ Kind: kind, Anchor: anchor });
   };
-  const openEditor = (editor: string | null) => {
+  const openEditor = (editor: EditorId | null) => {
     const target = editor ?? environmentEditors().Preferred;
+    const folder = cwd();
     if (target !== null) void dispatch(preferEditor, environment, target);
-    void dispatch(openEditorAction, work, target);
+    if (onHost() || target === null || folder === null) {
+      void dispatch(openEditorAction, work, target);
+      return;
+    }
+    void dispatch(openWithEditor, environment, folder, target, "Unable to open editor", true);
+    void dispatch(setPreferences, environment, { EditorLinkOpened: true });
   };
   // Changed files are named from the repository's root, which needn't be the thread's folder.
   const fileOpener = (root: string | undefined) =>
-    root === undefined ||
-    editorUnavailable() !== null ||
-    environmentEditors().Available.length === 0
+    root === undefined || !onHost() || environmentEditors().Available.length === 0
       ? undefined
       : (path: string) =>
           void dispatch(
@@ -684,10 +696,7 @@ const Body = (props: IDetailsProps) => {
         >
           <section class={SECTION} aria-label="Workspace">
             <Show when={full() && visible().environment}>
-              <MachineRow
-                badged={!visible().workspace && offersWorkspaces()}
-                canOpen={editorUnavailable() === null}
-              />
+              <MachineRow badged={!visible().workspace && offersWorkspaces()} canOpen={onHost()} />
             </Show>
             <Show when={showsWorkspace()}>
               <WorkspaceRow />
@@ -902,6 +911,7 @@ const Body = (props: IDetailsProps) => {
                     </MenuItem>
                   )}
                 </For>
+                <EditorLinkHint />
               </Show>
               <Show when={open.Kind === "git"}>
                 <For each={menuItems()}>

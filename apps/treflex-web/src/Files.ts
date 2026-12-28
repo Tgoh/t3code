@@ -9,6 +9,7 @@ import {
   type WorkspaceEntryCandidate,
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
+import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import * as DateTime from "effect/DateTime";
@@ -28,17 +29,18 @@ import { exactLinkPath } from "./fileLinks";
 import { isFolder, loadFile } from "./FilePanel";
 import { previewsFromUrl } from "./filePreview";
 import { refreshTree } from "./FileTree";
-import type { IEnvironment } from "./Environment";
+import { type IEnvironment, openMode } from "./Environment";
 import {
   agentFileEffect,
   assetUrlEffect,
   fileKindsEffect,
+  openEditorLinkEffect,
   openInEditorEffect,
   searchEntriesEffect,
   threadFamilyEffect,
 } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
-import { toastFailure } from "./Infrastructure/toasts";
+import { toast, toastFailure } from "./Infrastructure/toasts";
 import { timelineEntries } from "./OpenThread";
 import {
   bringForward,
@@ -132,13 +134,25 @@ export const refreshFiles = action(function* refreshFiles(draft: IThreadSession)
   if (!previewsFromUrl(file.Source.Path)) yield* handOff(loadFile(file));
 });
 
-/** Opens a path in one editor, or with "file-manager" in its default app, whatever is preferred. */
+/**
+ * Opens a path in one editor, or with "file-manager" in its default app, whatever is preferred. The
+ * editor runs on the server's machine or, through a link over SSH, on this one, as `openMode` says.
+ */
 export const openWithEditor = action(function* openWithEditor(
   draft: IEnvironment,
   path: string,
-  editor: string,
+  editor: EditorId,
   failureTitle: string,
+  folder = false,
 ): OpenGenerator {
+  if ((yield* select(openMode, draft)) === "remote-links") {
+    const host = draft.Replica.Config?.remoteOpenTargets?.[0];
+    const url =
+      host && buildRemoteOpenUrl({ editor, ...host, absolutePath: path, isFile: !folder });
+    if (url) yield* openEditorLinkEffect({ Url: url });
+    else yield* toast({ Kind: "error", Title: failureTitle, Description: path });
+    return;
+  }
   const [failure] = yield* attempt(
     open(
       openInEditorEffect({

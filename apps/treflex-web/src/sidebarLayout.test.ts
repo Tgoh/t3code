@@ -25,6 +25,7 @@ const preferences: IPreferences = {
   RenderTable: true,
   RenderHtml: true,
   RenderMermaid: true,
+  EditorLinkOpened: false,
   DiffScope: "branch",
   DiffTreeOpen: false,
   DiffTreeWidth: null,
