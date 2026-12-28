@@ -288,6 +288,8 @@ export function DiffViewer<M extends IDiffMark>(
     css?: string | undefined;
     /** A file was drawn or drawn again. */
     onDrawn?: ((container: HTMLElement, instance: object) => void) | undefined;
+    /** Where it was scrolled to, which is where it starts without a `reveal`, and is kept up to date. */
+    place?: { Top: number } | undefined;
     /** Given a way to drop the selection. */
     ref?: ((view: { Deselect: () => void }) => void) | undefined;
   },
@@ -428,6 +430,13 @@ export function DiffViewer<M extends IDiffMark>(
     view.setup(element);
     untrack(() => setFiles(props.files, props.marks));
     view.render(true);
+    const place = untrack(() => props.place);
+    if (place !== undefined) {
+      element.scrollTop = place.Top;
+      element.addEventListener("scroll", () => {
+        place.Top = element.scrollTop;
+      });
+    }
     jump.request(untrack(() => props.reveal));
     element.addEventListener("click", onClick, true);
     element.addEventListener("contextmenu", onContextMenu, true);

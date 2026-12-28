@@ -6,6 +6,10 @@ import type {
   PullRequestChecks,
   PullRequestCommentUpdateInput,
   PullRequestDetail,
+  PullRequestDiffFileContentsInput,
+  PullRequestDiffFileContentsResult,
+  PullRequestDiffResult,
+  PullRequestFilesViewedResult,
   PullRequestFilterOptions,
   PullRequestLabelCandidateList,
   PullRequestLabelChangeInput,
@@ -14,9 +18,13 @@ import type {
   PullRequestReferenceSigil,
   PullRequestReviewerCandidateList,
   PullRequestReviewerRequestInput,
+  PullRequestSetFilesViewedInput,
   PullRequestStack,
   PullRequestSubmitReviewInput,
   PullRequestSummary,
+  PullRequestThreadCommentsInput,
+  PullRequestThreadCommentsResult,
+  PullRequestThreadReplyInput,
   PullRequestThreadResolutionInput,
   PullRequestUpdateInput,
 } from "@t3tools/contracts";
@@ -73,6 +81,45 @@ interface IPullRequestBreakdownEffect extends Effect, IPullRequestRead {
 }
 
 type IAbout<T extends PullRequestRef> = Omit<T, keyof PullRequestRef>;
+
+interface IPullRequestDiffEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestDiff";
+  /** One commit's changes, in place of them all. */
+  Commit?: string;
+  /** The page to read, as the one before it named it. */
+  Cursor?: string;
+  /** Reads just this file, which the pages leave out as too large. */
+  Path?: string;
+}
+
+interface IPullRequestFileContentsEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestFileContents";
+  Input: IAbout<PullRequestDiffFileContentsInput>;
+}
+
+interface IPullRequestFilesViewedEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestFilesViewed";
+}
+
+interface IPullRequestThreadCommentsEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestThreadComments";
+  Input: IAbout<PullRequestThreadCommentsInput>;
+}
+
+interface ITickPullRequestFilesEffect extends Effect, IPullRequestRead {
+  $Type: "tickPullRequestFiles";
+  Input: IAbout<PullRequestSetFilesViewedInput>;
+}
+
+interface ITickPullRequestFilesLeavingEffect extends Effect, IPullRequestRead {
+  $Type: "tickPullRequestFilesLeaving";
+  Input: IAbout<PullRequestSetFilesViewedInput>;
+}
+
+interface IReplyOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "replyOnPullRequest";
+  Input: IAbout<PullRequestThreadReplyInput>;
+}
 
 interface IActOnPullRequestEffect extends Effect, IPullRequestRead {
   $Type: "actOnPullRequest";
@@ -185,6 +232,29 @@ export const pullRequestArtifactsEffect = defineEffect<
   PullRequestArtifacts
 >("pullRequestArtifacts");
 
+/** A page of its changes, or one file of them. */
+export const pullRequestDiffEffect = defineEffect<IPullRequestDiffEffect, PullRequestDiffResult>(
+  "pullRequestDiff",
+);
+
+/** Both sides of a changed file, for the lines its patch leaves out. */
+export const pullRequestFileContentsEffect = defineEffect<
+  IPullRequestFileContentsEffect,
+  PullRequestDiffFileContentsResult
+>("pullRequestFileContents");
+
+/** Which of its files the viewer has ticked as viewed. */
+export const pullRequestFilesViewedEffect = defineEffect<
+  IPullRequestFilesViewedEffect,
+  PullRequestFilesViewedResult
+>("pullRequestFilesViewed");
+
+/** The comments of a review thread past those its activity holds. */
+export const pullRequestThreadCommentsEffect = defineEffect<
+  IPullRequestThreadCommentsEffect,
+  PullRequestThreadCommentsResult
+>("pullRequestThreadComments");
+
 /** How its changes split into code, tests and the rest, or null when the host can't say. */
 export const pullRequestBreakdownEffect = defineEffect<
   IPullRequestBreakdownEffect,
@@ -250,6 +320,20 @@ export const requestPullRequestReviewersEffect = defineEffect<
 
 export const labelPullRequestEffect = defineEffect<ILabelPullRequestEffect, void>(
   "labelPullRequest",
+);
+
+export const tickPullRequestFilesEffect = defineEffect<ITickPullRequestFilesEffect, void>(
+  "tickPullRequestFiles",
+);
+
+/** Sends them without waiting for the answer, as what shows them can be gone by then. */
+export const tickPullRequestFilesLeavingEffect = defineEffect<
+  ITickPullRequestFilesLeavingEffect,
+  void
+>("tickPullRequestFilesLeaving", { settles: "sync" });
+
+export const replyOnPullRequestEffect = defineEffect<IReplyOnPullRequestEffect, void>(
+  "replyOnPullRequest",
 );
 
 export const reactOnPullRequestEffect = defineEffect<IReactOnPullRequestEffect, void>(

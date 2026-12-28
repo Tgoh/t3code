@@ -133,15 +133,20 @@ function ReviewForm() {
   const offered = () => offeredVerdicts(detail());
   const verdict = () =>
     offered().includes(panel().Verdict) ? panel().Verdict : (offered()[0] ?? "comment");
-  const blocked = () => panel().Reviewing || !canSubmitReview(verdict(), summary());
+  const summaryRequired = () =>
+    sourceControlClients.get(detail().provider).reviewSummaryRequired("request-changes");
+  const says = (text: string) =>
+    canSubmitReview(verdict(), text, panel().Written.Lines.length, summaryRequired());
+  const blocked = () => panel().Reviewing || !says(summary());
   const submit = () => {
     if (!blocked()) void dispatch(submitReview, panel().$Id, verdict());
   };
   const placeholder = () => {
-    if (verdict() === "approve") return "Summarize your review (optional)";
-    return verdict() === "request-changes" &&
-      sourceControlClients.get(detail().provider).reviewSummaryRequired("request-changes")
-      ? "Summarize your review (required to request changes)"
+    if (says("")) return "Summarize your review (optional)";
+    if (verdict() === "request-changes" && summaryRequired())
+      return "Summarize your review (required to request changes)";
+    return detail().capabilities.diff && detail().capabilities.review.inlineComment
+      ? "Summarize your review or add line comments"
       : "Summarize your review";
   };
   return (
@@ -201,13 +206,18 @@ export function PullRequestComposer() {
   const [trigger, setTrigger] = createSignal<HTMLElement>();
   const comments = () => detail().capabilities.comment && detail().viewerPermissions.comment;
   const reviews = () => offeredVerdicts(detail()).length > 0;
-  const started = () => panel().Written.Review.trim() !== "";
+  const pending = () => panel().Written.Lines.length;
+  const started = () => pending() > 0 || panel().Written.Review.trim() !== "";
   const formOf = (asked: "comment" | "review") => {
     if (!comments()) return "review";
     return reviews() ? asked : "comment";
   };
   const term = () => changeRequestTerms(detail().url).singular;
-  const label = () => (started() || !comments() ? `Review ${term()}` : `Comment on ${term()}`);
+  const label = () => {
+    if (pending() > 0)
+      return `Review ${term()}, ${pending()} ${pending() === 1 ? "comment" : "comments"} pending`;
+    return started() || !comments() ? `Review ${term()}` : `Comment on ${term()}`;
+  };
   const show = (next: "comment" | "review" | null) =>
     void dispatch(openComposer, panel().$Id, next);
   return (
@@ -226,6 +236,14 @@ export function PullRequestComposer() {
           }}
         >
           <MessageSquare class="size-4" />
+          <Show when={pending() > 0}>
+            <span
+              aria-hidden="true"
+              class="absolute -top-1 -right-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-info px-1 text-3xs font-semibold text-white tabular-nums"
+            >
+              {pending()}
+            </span>
+          </Show>
         </Button>
         <Presence when={panel().Composer}>
           {(asked) => (
@@ -256,7 +274,9 @@ export function PullRequestComposer() {
                     }}
                   >
                     <Toggle value="comment">Comment</Toggle>
-                    <Toggle value="review">Review</Toggle>
+                    <Toggle value="review">
+                      {pending() > 0 ? `Review (${pending()})` : "Review"}
+                    </Toggle>
                   </ToggleGroup>
                 </Show>
                 <Button

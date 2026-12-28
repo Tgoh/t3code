@@ -7,8 +7,12 @@ import type {
   PullRequestReviewThread,
   ReviewCommentContextRecord,
 } from "@t3tools/contracts";
+import type { FileDiffMetadata, SelectedLineRange } from "@pierre/diffs/types";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 
+import { fileDiffRows, noteRecord } from "./diffNoteRows";
 import {
+  bounded,
   field,
   findingRecord,
   pullRequestRecord,
@@ -211,6 +215,28 @@ export const askTask = (detail: PullRequestDetail): IPullRequestTask => ({
     ]),
   ],
 });
+
+/** What the person asks about lines of the diff, or null when it no longer has them. */
+export function linesTask(
+  detail: PullRequestDetail,
+  file: FileDiffMetadata,
+  lines: { Path: string; Range: SelectedLineRange; Text: string },
+): IPullRequestTask | null {
+  const { start, end, side = "additions", endSide = side } = lines.Range;
+  const place = [lines.Path, side, start, endSide, end].join(":");
+  const record = noteRecord(fileDiffRows(file), lines.Range, {
+    Id: toKindScopedComposerContextId(
+      "review-comment",
+      `pull-request-selection:${detail.url}:${place}`,
+    ),
+    SectionId: `pull-request:${detail.number}`,
+    SectionTitle: `PR #${detail.number} review (${field(detail.url)})`,
+    Path: lines.Path,
+  });
+  return record === null
+    ? null
+    : { Prompt: bounded(lines.Text), Records: [pullRequestRecord(detail), record] };
+}
 
 export function explainTask(detail: PullRequestDetail): IPullRequestTask {
   const { singular } = changeRequestTerms(detail.url);

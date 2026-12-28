@@ -14,6 +14,7 @@ import type {
   PullRequestReactionContent,
   PullRequestReviewVerdict,
   PullRequestSummary,
+  PullRequestThreadComment,
   PullRequestUpdateMethod,
   ServerSettings,
 } from "@t3tools/contracts";
@@ -287,9 +288,20 @@ export function readableFailure(message: string, hint: string): string {
     .trimEnd()}…`;
 }
 
-/** An approval stands on its own; any other review has to say something. */
-export const canSubmitReview = (verdict: PullRequestReviewVerdict, summary: string): boolean =>
-  verdict === "approve" || summary.trim() !== "";
+/**
+ * An approval stands on its own; any other review has to say something, in its summary or on lines.
+ * `summaryRequired` is for a host that takes no request for changes without a summary.
+ */
+export const canSubmitReview = (
+  verdict: PullRequestReviewVerdict,
+  summary: string,
+  lineComments: number,
+  summaryRequired: boolean,
+): boolean => {
+  if (summary.trim() !== "") return true;
+  if (verdict === "request-changes" && summaryRequired) return false;
+  return verdict === "approve" || lineComments > 0;
+};
 
 /** A pull request's labels with some put on or taken off. */
 export function withLabels(
@@ -377,12 +389,19 @@ export const shownReactions = (
 /** Drops the saved presses that the host's own list now shows. */
 export function unsettledReactions(
   reacting: IReacting,
-  activity: Pick<PullRequestActivity, "comments" | "reviewThreads">,
+  activity: {
+    comments: readonly Pick<PullRequestThreadComment, "id" | "reactions">[];
+    reviewThreads: readonly {
+      comments: readonly Pick<PullRequestThreadComment, "id" | "reactions">[];
+    }[];
+  },
+  loaded: readonly Pick<PullRequestThreadComment, "id" | "reactions">[] = [],
 ): IReacting {
   if (Object.keys(reacting).length === 0) return reacting;
   const comments = [
     ...activity.comments,
     ...activity.reviewThreads.flatMap((thread) => thread.comments),
+    ...loaded,
   ];
   const listed = (id: string, content: string) =>
     comments

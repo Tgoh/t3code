@@ -49,7 +49,7 @@ function cutTo(value: string, max: number): { Kept: string; Cut: boolean } {
   };
 }
 
-function bounded(value: string): string {
+export function bounded(value: string): string {
   const text = value.trim();
   return text.length <= FIELD_MAX ? text : `${cutTo(text, FIELD_MAX - 3).Kept}...`;
 }

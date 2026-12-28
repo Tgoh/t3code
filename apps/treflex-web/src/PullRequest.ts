@@ -26,6 +26,7 @@ import {
 
 import { clockNowEffect } from "./Infrastructure/preferences";
 import {
+  emptyPullRequestDraft,
   type IPullRequestDraft,
   storedPullRequestDraftEffect,
 } from "./Infrastructure/pullRequestDrafts";
@@ -44,6 +45,13 @@ import {
   type IPullRequestArtifacts,
   refreshArtifacts,
 } from "./PullRequestArtifacts";
+import {
+  followActivity,
+  followCode,
+  type IPullRequestCode,
+  leaveCode,
+  refreshCode,
+} from "./PullRequestCode";
 import { type IActing, type IReacting, unsettledReactions } from "./pullRequestRules";
 
 declare module "treflex" {
@@ -52,7 +60,7 @@ declare module "treflex" {
   }
 }
 
-export type IPullRequestTab = "summary" | "timeline" | "artifacts";
+export type IPullRequestTab = "summary" | "timeline" | "code" | "artifacts";
 export type IActivityOrder = "newest" | "oldest";
 export type IStackAction = Extract<
   PullRequestAction,
@@ -90,6 +98,8 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   ActivityReadAt: number;
   /** Null until their tab has been in front. */
   Artifacts: IPullRequestArtifacts | null;
+  /** The changes, and what's done with them; null until their tab has been in front. */
+  Code: IPullRequestCode | null;
   Following: boolean;
   /** Reads again once it's on screen. */
   Stale: boolean;
@@ -164,6 +174,7 @@ export const getDefaultPullRequestPanel = (
   Activity: null,
   ActivityReadAt: 0,
   Artifacts: null,
+  Code: null,
   Following: false,
   Stale: true,
   SeenHead: null,
@@ -177,7 +188,7 @@ export const getDefaultPullRequestPanel = (
   StackActing: null,
   Handoff: null,
   DefaultBranch: null,
-  Written: { Comment: "", Review: "" },
+  Written: emptyPullRequestDraft(),
   Composer: null,
   Verdict: "comment",
   Posting: null,
@@ -222,6 +233,7 @@ export const loadPullRequest = action(
     if (detail === null) return;
     draft.SeenHead ??= detail.headSha ?? null;
     yield* followArtifacts(draft);
+    yield* followCode(draft);
     if (yield* readsStacks(draft)) yield* handOff(loadStack(draft));
     if (draft.DefaultBranch === null) yield* handOff(loadDefaultBranch(draft));
     if (lastUpdatedAt === undefined) return;
@@ -280,13 +292,17 @@ export const loadActivity = action(
     );
     if (failure) {
       draft.ActivityError = failure.message;
+      yield* followActivity(draft, draft.Activity);
       return;
     }
     delete draft.ActivityError;
+    const before = draft.Activity;
     draft.Activity = activity;
     draft.Approved = false;
-    draft.Reacting = unsettledReactions(draft.Reacting, activity);
+    const loaded = Object.values(draft.Code?.Loaded ?? {}).flatMap(({ Comments }) => Comments);
+    draft.Reacting = unsettledReactions(draft.Reacting, activity, loaded);
     draft.ActivityReadAt = yield* clockNowEffect();
+    yield* followActivity(draft, before);
   },
   { whileRunning: "restart" },
 );
@@ -315,6 +331,7 @@ export const refreshPullRequest = action(function* refreshPullRequest(
   // The reads after it say what's wrong with the server, if anything is.
   yield* attempt(open(forgetPullRequestEffect(pullRequestTarget(draft))), ServerError);
   yield* refreshArtifacts(draft);
+  yield* refreshCode(draft);
   yield* handOff(loadActivity(draft));
   yield* handOff(loadPullRequest(draft));
 });
@@ -325,6 +342,7 @@ export const setPullRequestView = action(function* setPullRequestView(
 ): ActionGenerator {
   Object.assign(draft, view);
   yield* followArtifacts(draft);
+  yield* followCode(draft);
 });
 
 export const setSectionOpen = action(function* setSectionOpen(
@@ -355,9 +373,9 @@ export function* followPullRequest(draft: IPullRequestPanel): ActionGenerator {
   if (!draft.Following) {
     draft.Following = true;
     // Another thread's tab, or another window, may have written on it since.
-    draft.Written = (yield* storedPullRequestDraftEffect({
-      Key: pullRequestKey(draft.Reference),
-    })) ?? { Comment: "", Review: "" };
+    draft.Written =
+      (yield* storedPullRequestDraftEffect({ Key: pullRequestKey(draft.Reference) })) ??
+      emptyPullRequestDraft();
     yield* openResource(draft, "PullRequest/Changes", {
       type: "pullRequestChanges",
       action: Changes,
@@ -372,6 +390,7 @@ export function* followPullRequest(draft: IPullRequestPanel): ActionGenerator {
 /** Stops following one that's off screen, whose next showing reads it again. */
 export function* unfollowPullRequest(draft: IPullRequestPanel): ActionGenerator {
   if (!draft.Following) return;
+  yield* leaveCode(draft);
   yield* closeResource(draft, "PullRequest/Changes");
   draft.Following = false;
   draft.Stale = true;

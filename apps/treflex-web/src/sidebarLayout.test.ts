@@ -28,6 +28,7 @@ const preferences: IPreferences = {
   EditorLinkOpened: false,
   DiffScope: "branch",
   DiffTreeOpen: false,
+  PullRequestTreeOpen: false,
   DiffTreeWidth: null,
   DiffHidesTests: false,
   FoldedLimits: {},
