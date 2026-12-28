@@ -85,6 +85,7 @@ import type { IWireTurnItem } from "./Infrastructure/wire";
 import { embedOf } from "./embeds";
 import { HtmlRenderFrame } from "./HtmlRender";
 import { McpAppFrame } from "./McpApp";
+import { McpSignInAction, McpSignInCard, signInNotice } from "./McpSignInNotice";
 import { ItemRequestRow } from "./ItemRequestViews";
 import { useLinkedThread } from "./linkedThread";
 import { FileIcon, Markdown } from "./Markdown";
@@ -1509,7 +1510,24 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
   const label = () => (
     <>
       <RowIcon type={item()?.type} icon={view()?.Icon ?? null} failed={view()?.Failed === true} />
-      <span class="min-w-0 flex-initial truncate">{view()?.Label}</span>
+      <Show
+        when={signInNotice(item())}
+        fallback={<span class="min-w-0 flex-initial truncate">{view()?.Label}</span>}
+      >
+        {(notice) => (
+          <>
+            <button
+              type="button"
+              class={`min-w-0 flex-initial cursor-pointer rounded-md text-left ${ROW_FOCUS} ${expanded() ? "wrap-anywhere" : "truncate"}`}
+              aria-expanded={expanded() ? "true" : "false"}
+              onClick={() => void dispatch(toggleRowExpanded, session, props.id, undefined)}
+            >
+              {view()?.Label}
+            </button>
+            <McpSignInAction notice={notice()} />
+          </>
+        )}
+      </Show>
       <Show when={view()?.Answers}>
         {(answers) => (
           <span
@@ -1769,6 +1787,7 @@ const ROWS: Record<string, Component<ILaidOutRowProps>> = {
   subagent: SubagentRow,
   notification: NotificationRow,
   asked: AskedRow,
+  "sign-in": SignInRow,
   "html-render": HtmlRenderRow,
   "mcp-app": McpAppRow,
 };
@@ -1837,8 +1856,15 @@ function AskedRow(props: IRowProps) {
   return <Show when={item()}>{(held) => <ItemRequestRow id={props.id} item={held()} />}</Show>;
 }
 
+function SignInRow(props: IRowProps) {
+  const { item } = useRow(props);
+  return <Show when={signInNotice(item())}>{(notice) => <McpSignInCard notice={notice()} />}</Show>;
+}
+
 function rowKind(item: IWireTurnItem): string | null {
   switch (item.type) {
+    case "system_notice":
+      return signInNotice(item)?.Requested === true ? "sign-in" : "work";
     case "user_message":
       return "user";
     case "assistant_message":

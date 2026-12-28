@@ -1,7 +1,7 @@
 // Follows the MCP gateway and agentMcpServers queries in packages/client-runtime/src/state/server.ts,
 // mcpServerFailures and removeMcpServer in packages/client-runtime/src/toolsSettings.ts,
-// saveServerDraft in packages/client-runtime/src/mcpServerForm.ts, and McpSessionSignIn in
-// apps/web/src/components/chat/McpSignInAction.tsx.
+// saveServerDraft in packages/client-runtime/src/mcpServerForm.ts, and mcpSignInStart and
+// mcpSignInComplete in packages/client-runtime/src/state/threadCommands.ts.
 import {
   draftConfig,
   type McpServerDraft,
@@ -233,6 +233,19 @@ export interface ISignInSession {
   ProviderThreadId: string;
 }
 
+export const sessionSignInKey = (threadId: string, server: string) =>
+  JSON.stringify([threadId, server]);
+
+function markSignedIn(
+  draft: IEnvironment,
+  { ThreadId }: ISignInSession,
+  server: string,
+  at: string,
+): void {
+  const key = sessionSignInKey(ThreadId, server);
+  draft.Local.McpSignIns[key] = Math.max(draft.Local.McpSignIns[key] ?? 0, Date.parse(at));
+}
+
 /**
  * Signs in to an agent's server through the session that asked. Answers with the sign-in page,
  * which must never enter state, or with null once no sign-in is needed.
@@ -246,6 +259,9 @@ export const startSessionSignIn = action(function* startSessionSignIn(
     startSessionMcpSignInEffect({ EnvironmentId: draft.EnvironmentId, ...session, Server: server }),
   );
   if (answer.Error !== null) return answer;
+  if (answer.Data.SignedInAt !== null) {
+    markSignedIn(draft, session, server, answer.Data.SignedInAt);
+  }
   if (answer.Data.Url === null) yield* toast({ Kind: "success", Title: `Signed in to ${server}` });
   return { Data: answer.Data.Url, Error: null };
 });
@@ -267,6 +283,7 @@ export const completeSessionSignIn = action(
       }),
     );
     if (answer.Error !== null) return answer.Error;
+    markSignedIn(draft, session, server, answer.Data);
     if (draft.Local.ToolsPage !== null) yield* recheck(draft.Local.ToolsPage);
     yield* toast({ Kind: "success", Title: `Signed in to ${server}` });
     return null;
