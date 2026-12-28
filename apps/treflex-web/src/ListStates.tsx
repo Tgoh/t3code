@@ -58,7 +58,8 @@ export const ListUnavailable = (props: {
   title: string;
   error: string;
   refreshing: boolean;
-  onRetry: () => void;
+  /** Set when reading again could help. */
+  onRetry: (() => void) | null;
   /** Set when the settings can put it right. */
   onSettings: (() => void) | null;
 }) => (
@@ -68,21 +69,25 @@ export const ListUnavailable = (props: {
       <EmptyTitle>{props.title}</EmptyTitle>
       <EmptyDescription>{props.error}</EmptyDescription>
     </EmptyHeader>
-    <div class="flex flex-wrap justify-center gap-2">
-      <Show when={props.onSettings}>
-        <Button size="sm" variant="outline" onClick={() => props.onSettings?.()}>
-          Open settings
-        </Button>
-      </Show>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={props.refreshing}
-        onClick={() => props.onRetry()}
-      >
-        <RefreshIcon size="sm" refreshing={props.refreshing} />
-        Retry
-      </Button>
-    </div>
+    <Show when={props.onSettings || props.onRetry}>
+      <div class="flex flex-wrap justify-center gap-2">
+        <Show when={props.onSettings}>
+          <Button size="sm" variant="outline" onClick={() => props.onSettings?.()}>
+            Open settings
+          </Button>
+        </Show>
+        <Show when={props.onRetry}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={props.refreshing}
+            onClick={() => props.onRetry?.()}
+          >
+            <RefreshIcon size="sm" refreshing={props.refreshing} />
+            Retry
+          </Button>
+        </Show>
+      </div>
+    </Show>
   </Empty>
 );
