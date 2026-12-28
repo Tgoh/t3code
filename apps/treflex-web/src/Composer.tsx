@@ -108,6 +108,7 @@ import { arrowStep } from "./listNavigation";
 import { runtimeModeCeiling } from "./modelOptions";
 import { useNavigation } from "./navigation";
 import { choosePreviousWorktree } from "./newThreadWorkspace";
+import { ExtensionStatusBanner, MovedBranchBanner } from "./NoticeBanners";
 import { useOverlays } from "./overlays";
 import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
@@ -1327,6 +1328,7 @@ export function Composer(props: {
 
   return (
     <>
+      <ExtensionStatusBanner />
       <Show when={cloneSendBlock(clone()) !== null && clone()}>
         {(shown) => <ProjectCloneBanner clone={shown()} />}
       </Show>
@@ -1351,6 +1353,7 @@ export function Composer(props: {
           }}
         />
       </Show>
+      <MovedBranchBanner />
       <form
         ref={(element) => {
           form = element;

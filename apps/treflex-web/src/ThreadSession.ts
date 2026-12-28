@@ -190,6 +190,7 @@ import {
   withSteppedEffort,
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
+import { movedBranch } from "./composerNotices";
 import type { IWireProject, IWireTurnItem } from "./Infrastructure/wire";
 import { recordingSeconds } from "./attachmentIntake";
 import {
@@ -542,6 +543,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Scroll: { RowId: string; Offset: number } | null;
   /** Runtime error banners closed here, by `threadErrorKey`; a new error has a new key. */
   DismissedErrors: string[];
+  /** Branch change notices closed here, by `movedBranchKey`. */
+  DismissedBranches?: string[];
 }
 
 export function getDefaultThreadSession(
@@ -1821,29 +1824,52 @@ function* redirectApprovals(
 function* sendTurn(
   draft: IThreadSession,
   turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
-  setRuntimeMode: boolean,
+  changes: IThreadChanges,
   ids: IHeldSend,
   approvals: string[],
 ): OpenGenerator<"sent" | "withheld" | "delivered"> {
   const attachments = yield* open(uploadFiles(resource(draft, "Composer/Files"), ids.FileIds));
   const redirected = yield* redirectApprovals(draft, ids, approvals);
   if (redirected !== "send") return redirected;
-  yield* open(startTurn(turn, attachments, setRuntimeMode, ids));
+  yield* open(startTurn(turn, attachments, changes, ids));
   return "sent";
+}
+
+// Follows persistThreadSettingsForNextTurn in apps/web/src/components/ChatView.tsx.
+/** What a turn changes on its thread before it starts; null leaves it as it is. */
+interface IThreadChanges {
+  /** The folder's branch, where it has left the thread's. */
+  Branch: string | null;
+  RuntimeMode: IWireRuntimeMode | null;
+}
+
+function* threadChanges(draft: IThreadSession): SelectorGenerator<IThreadChanges> {
+  if (draft.NewThreadProjectId !== null) return { Branch: null, RuntimeMode: null };
+  const mode = yield* effectiveRuntimeMode(draft);
+  const held = yield* threadRuntimeMode(draft);
+  return {
+    Branch: (yield* movedBranch(draft))?.CurrentBranch ?? null,
+    RuntimeMode: held === null || held === mode ? null : mode,
+  };
+}
+
+function* changeThread(
+  { EnvironmentId, ThreadId }: Pick<IStartTurn, "EnvironmentId" | "ThreadId">,
+  { Branch, RuntimeMode }: IThreadChanges,
+): ActionGenerator {
+  if (Branch !== null)
+    yield* sendThreadCommand(EnvironmentId, ThreadId, { Kind: "branch", Branch });
+  if (RuntimeMode !== null)
+    yield* sendThreadCommand(EnvironmentId, ThreadId, { Kind: "runtimeMode", Mode: RuntimeMode });
 }
 
 function* startTurn(
   turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
   attachments: IWireAttachment[],
-  setRuntimeMode: boolean,
-  ids: IHeldSend,
+  changes: IThreadChanges,
+  ids: Pick<IHeldSend, "CommandId" | "MessageId" | "Compact">,
 ): ActionGenerator {
-  if (setRuntimeMode) {
-    yield* sendThreadCommand(turn.EnvironmentId, turn.ThreadId, {
-      Kind: "runtimeMode",
-      Mode: turn.RuntimeMode,
-    });
-  }
+  yield* changeThread(turn, changes);
   if (ids.Compact !== null) {
     const { Context: _context, ...compact } = turn;
     yield* startTurnEffect({
@@ -1970,7 +1996,7 @@ export const send = action(
     const text = trimMessageText(draft.Draft);
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
-    if (yield* inFlight(resumeStopped, draft)) return;
+    if (yield* inFlight([resumeStopped, controlGoal], draft)) return;
     if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
     const contexts = referencedRecords(text, draft.Contexts);
@@ -2012,7 +2038,7 @@ export const send = action(
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
     const runtimeMode = yield* select(effectiveRuntimeMode, draft);
-    const threadMode = yield* select(threadRuntimeMode, draft);
+    const changes = yield* select(threadChanges, draft);
     const interaction = yield* select(interactionMode, draft);
     const compactFirst = !draft.KeepFullHistory && (yield* select(compactionOffer, draft)) !== null;
     const turn = {
@@ -2093,11 +2119,10 @@ export const send = action(
         Workspace: projectId === null ? null : { Mode, FromOrigin, Branch, WorktreePath: null },
       });
     }
-    const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
     const [failure, outcome] =
       projectId !== null && model === null
         ? [serverFailure("No provider is available."), undefined]
-        : yield* attempt(sendTurn(draft, turn, setsMode, ids, approvals), ServerError);
+        : yield* attempt(sendTurn(draft, turn, changes, ids, approvals), ServerError);
     if (fresh && outcome !== "sent") draft.FreshSession = true;
     if (outcome === "withheld") {
       delete draft.UnansweredSend;
@@ -2134,22 +2159,17 @@ export function* resumable(draft: IThreadSession): SelectorGenerator<IResumePlan
 export const resumeStopped = action(
   function* resumeStopped(draft: IThreadSession): OpenGenerator {
     const plan = yield* select(resumable, draft);
-    if (plan === null || (yield* inFlight(send, draft)) || (yield* inFlight(editFromHere, draft)))
-      return;
+    if (plan === null || (yield* inFlight([send, editFromHere, controlGoal], draft))) return;
     const { EnvironmentId, ThreadId } = draft;
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
     const RuntimeMode = yield* select(effectiveRuntimeMode, draft);
-    const threadMode = yield* select(threadRuntimeMode, draft);
+    const changes = yield* select(threadChanges, draft);
     const InteractionMode = yield* select(interactionMode, draft);
     const ids = yield* turnIds();
     function* resume(): ActionGenerator {
       if (plan!.RunId !== null) {
-        if (threadMode !== RuntimeMode)
-          yield* sendThreadCommand(EnvironmentId, ThreadId, {
-            Kind: "runtimeMode",
-            Mode: RuntimeMode,
-          });
+        yield* changeThread(draft, changes);
         yield* startTurnEffect({
           EnvironmentId,
           ThreadId,
@@ -2177,6 +2197,33 @@ export const resumeStopped = action(
     delete draft.SendError;
     const [failure] = yield* attempt(open(resume()), ServerError);
     if (failure) yield* toastFailure("Could not resume thread", failure);
+  },
+  { whileRunning: "ignore" },
+);
+
+// Follows sendStandaloneCommand in apps/web/src/components/chat/useThreadLifecycle.tsx.
+/** Resumes or clears the thread's goal, as a message of its own; the message box keeps its draft. */
+export const controlGoal = action(
+  function* controlGoal(draft: IThreadSession, command: "resume" | "clear"): OpenGenerator {
+    if (yield* inFlight([send, editFromHere, resumeStopped], draft)) return;
+    const model = yield* select(effectiveModel, draft);
+    const provider = yield* select(effectiveProvider, draft);
+    if (model === null || (yield* select(providerSendBlock, draft)) !== null) return;
+    const turn = {
+      EnvironmentId: draft.EnvironmentId,
+      ThreadId: draft.ThreadId,
+      Text: `/goal ${command}`,
+      ModelSelection: dispatchSelection(provider, model),
+      RuntimeMode: yield* select(effectiveRuntimeMode, draft),
+      InteractionMode: yield* select(interactionMode, draft),
+      DispatchMode: "auto" as const,
+      NewThread: null,
+    };
+    const changes = yield* select(threadChanges, draft);
+    const ids = { ...(yield* turnIds()), Compact: null };
+    delete draft.SendError;
+    const [failure] = yield* attempt(open(startTurn(turn, [], changes, ids)), ServerError);
+    if (failure) draft.SendError = failure.message;
   },
   { whileRunning: "ignore" },
 );

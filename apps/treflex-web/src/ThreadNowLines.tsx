@@ -5,17 +5,19 @@ import {
 import { childThreadInputsTitle } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope, sessionGrantsScope } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { For, Match, Show, Switch } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { BackgroundLine } from "./BackgroundWorkLines";
 import Environment, { openSideThread } from "./Environment";
-import { CircleStop, MessageCircle, ShieldQuestion, TriangleAlert } from "./icons";
+import { CircleStop, MessageCircle, ShieldQuestion, Target, TriangleAlert } from "./icons";
 import type { IChildInput } from "./Shell";
-import { forceStop, type IRunStop, threadNow } from "./threadNow";
+import { forceStop, type IGoal, type IRunStop, threadGoal, threadNow } from "./threadNow";
 import { ThreadNowDetail, ThreadNowLine } from "./ThreadNowLine";
-import ThreadSession from "./ThreadSession";
+import ThreadSession, { controlGoal } from "./ThreadSession";
 import { InlineButton } from "./ui/Button";
+import { PopoverPopup } from "./ui/Popover";
+import { Presence } from "./ui/Presence";
 
 // Follows childInputNowItem in apps/web/src/components/chat/ThreadActivityBanners.tsx.
 function ChildInputLine(props: { threads: IChildInput[] }) {
@@ -115,9 +117,69 @@ function RunStopLine(props: { stop: IRunStop }) {
   );
 }
 
-/** What the thread is doing now, at the end of the timeline: what needs the user, then its work. */
+function GoalLine(props: { goal: IGoal }) {
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const [open, setOpen] = createSignal(false);
+  const [trigger, setTrigger] = createSignal<HTMLElement>();
+  return (
+    <ThreadNowLine
+      kind="goal"
+      since={null}
+      icon={<Target />}
+      actions={
+        <Show when={props.goal.CanClear}>
+          <Show when={props.goal.CanResume}>
+            <InlineButton onClick={() => void dispatch(controlGoal, session, "resume")}>
+              Resume
+            </InlineButton>
+            <span aria-hidden="true">·</span>
+          </Show>
+          <InlineButton tone="muted" onClick={() => void dispatch(controlGoal, session, "clear")}>
+            Clear
+          </InlineButton>
+        </Show>
+      }
+    >
+      <InlineButton
+        ref={(element: HTMLButtonElement) => {
+          setTrigger(element);
+        }}
+        aria-haspopup="dialog"
+        aria-expanded={open() ? "true" : "false"}
+        data-tip={open() ? undefined : props.goal.Objective}
+        onClick={() => setOpen((held) => !held)}
+      >
+        {props.goal.Title}
+        {props.goal.Usage === null ? null : ` · ${props.goal.Usage}`}
+      </InlineButton>
+      <ThreadNowDetail>{props.goal.Objective}</ThreadNowDetail>
+      <Presence when={open() && trigger()}>
+        {(anchor) => (
+          <PopoverPopup
+            anchor={anchor()}
+            side="top"
+            width="md"
+            padding="compact"
+            label="Goal objective"
+            onClose={() => setOpen(false)}
+          >
+            <p class="text-sm wrap-anywhere whitespace-pre-wrap">{props.goal.Objective}</p>
+          </PopoverPopup>
+        )}
+      </Presence>
+    </ThreadNowLine>
+  );
+}
+
+/**
+ * What the thread is doing now, at the end of the timeline: what needs the user, then its work,
+ * then its goal.
+ */
 export function ThreadNow() {
-  const now = useSelect(threadNow, useProvider(ThreadSession));
+  const session = useProvider(ThreadSession);
+  const now = useSelect(threadNow, session);
+  const goal = useSelect(threadGoal, session);
   const unresponsive = () => now().Stop?.Unresponsive === true;
   return (
     <>
@@ -145,6 +207,7 @@ export function ThreadNow() {
           {(line) => <BackgroundLine line={line()} stop live={now().Background.TurnLive} />}
         </Match>
       </Switch>
+      <Show when={goal()}>{(held) => <GoalLine goal={held()} />}</Show>
     </>
   );
 }

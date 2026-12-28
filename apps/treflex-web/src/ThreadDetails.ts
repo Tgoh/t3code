@@ -70,6 +70,8 @@ export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   ChangesRead: { At: number; Revision: string | null } | null;
   /** The branch comparison's revision, as status last gave it. */
   Revision: string | null;
+  /** The branch checked out, as status last gave it; null until then or off any branch. */
+  Head: string | null;
   /** The scripts in the checkout's `t3.json`; null until read. */
   FileScripts: readonly T3ProjectFileScript[] | null;
 }
@@ -86,6 +88,7 @@ export function getDefaultThreadDetails(
     Changes: null,
     ChangesRead: null,
     Revision: null,
+    Head: null,
     FileScripts: null,
   };
 }
@@ -155,6 +158,7 @@ export const Status = action(function* Status(
 ): ActionGenerator {
   if (isEnded(message)) return;
   const { BranchChanges, IsRepo, RefName } = message;
+  draft.Head = RefName;
   if (BranchChanges !== null && BranchChanges !== draft.Revision) {
     draft.Revision = BranchChanges;
     yield* publishToNearest(draft, "Details/ChangesMoved", { ThreadId: draft.ThreadId });
