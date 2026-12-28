@@ -1,14 +1,14 @@
 import type { JSX } from "@solidjs/web";
 import type { ProjectScript, ServerSettings, T3ProjectFileScript } from "@t3tools/contracts";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
-import { createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { createSignal, For, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment, { keybindings } from "./Environment";
 import { ChevronDown, Plus, Settings } from "./icons";
 import type { IWireProject } from "./Infrastructure/wire";
 import { useNavigation } from "./navigation";
-import ProjectFile, { emptyProjectFile, readProjectFile } from "./projectFile";
+import type { IProjectFile } from "./projectFile";
 import { type IScriptRequest, ProjectScriptDialog, ScriptIcon } from "./ProjectScriptDialog";
 import {
   EMPTY_SCRIPT,
@@ -50,18 +50,12 @@ export function DefaultActions() {
 }
 
 /** A project's own scripts, or the ones it inherits, with those its `t3.json` declares to import. */
-export function ProjectActions(props: { project: IWireProject }) {
+export function ProjectActions(props: { project: IWireProject; file: IProjectFile }) {
   const project = untrack(() => props.project);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
-  const file = useProvider(ProjectFile, emptyProjectFile);
-  const fileState = useEntity(file);
   const [menu, setMenu] = createSignal<HTMLElement | null>(null);
-  onSettled(
-    () =>
-      void dispatch(readProjectFile, file, environmentState().EnvironmentId, project.workspaceRoot),
-  );
   const config = () => environmentState().Replica.Config ?? null;
   const scripts = (): readonly ProjectScript[] => {
     const held = config();
@@ -72,7 +66,7 @@ export function ProjectActions(props: { project: IWireProject }) {
           project as unknown as Parameters<typeof resolveProjectScripts>[1],
         );
   };
-  const importable = () => importableScripts(fileState().Scripts, scripts());
+  const importable = () => importableScripts(props.file.Scripts, scripts());
   const owned = () => {
     const held = config();
     return held !== null && projectOverrides(held, project).defaultProjectScripts !== undefined;
@@ -157,7 +151,7 @@ export function ProjectActions(props: { project: IWireProject }) {
         </Show>
       )}
     >
-      <Show when={fileState().Invalid}>
+      <Show when={props.file.Invalid}>
         <SettingsRowFrame
           title={<span class="text-warning">t3.json is invalid</span>}
           description="A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values."

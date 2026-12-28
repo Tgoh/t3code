@@ -20,7 +20,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
-import { DefaultActions, ProjectActions } from "./DefaultActions";
+import { DefaultActions } from "./DefaultActions";
 import {
   DETAILS_ITEMS,
   detailsVisibility,
@@ -42,7 +42,7 @@ import { MaintenanceSettings } from "./MaintenanceSettings";
 import { ModelSetting, ModelSettingNote } from "./ModelSetting";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import { ProjectIconRow } from "./ProjectIconSettings";
-import { ChooseProject, ProjectCheckouts, ProjectNewThreads } from "./ProjectSections";
+import { ChooseProject, ProjectCheckouts, ProjectDefaults } from "./ProjectSections";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { SecretsSettings } from "./SecretsSettings";
@@ -1222,8 +1222,7 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
                 }
               />
             </SettingsSection>
-            <ProjectNewThreads project={current} />
-            <ProjectActions project={current} />
+            <ProjectDefaults project={current} />
             <ProjectCheckouts project={current} />
             <SettingsSection title="Danger">
               <SettingsRowFrame
