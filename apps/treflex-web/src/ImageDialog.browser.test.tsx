@@ -174,14 +174,13 @@ it("copies an image that isn't a PNG as one", async () => {
   expect([copied.width, copied.height]).toEqual([30, 20]);
 });
 
-it("leaves right-clicking an image in a link to the link", async () => {
+it("gives an image in a link the link's menu, not the image's", async () => {
   const { host } = show(`[![badge](${RED})](https://site.example/x)`);
   await vi.waitFor(() => expect(host.querySelector("img")).not.toBeNull());
   const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
   host.querySelector("img")!.dispatchEvent(event);
-  flush();
-  expect(event.defaultPrevented).toBe(false);
-  expect(menuLabels()).toEqual([]);
+  expect(event.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(menuLabels()).toEqual(["Open in system browser", "Copy Link"]));
 });
 
 it("shows an image again once the agent rewrites or first writes its file", async () => {
