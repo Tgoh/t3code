@@ -181,6 +181,48 @@ it("keeps notes under their lines when the diff changes, and holds several on on
   await expect.element(page.getByText("Second")).toBeVisible();
 });
 
+it("keeps a folded file's header as it scrolls, and redraws it once what it shows changes", async () => {
+  const at = await mount();
+  const [file] = filesOf(lines);
+  const folded = Array.from({ length: 80 }, (_, index): IShownFile => {
+    const Key = `folded-${index}`;
+    const name = `${Key}.ts`;
+    const FileDiff = { ...file!.Entry.FileDiff, name, cacheKey: Key };
+    const Stat = { additions: index, deletions: 0 };
+    return { ...file!, Entry: { ...file!.Entry, Key, FileDiff }, Collapsed: true, Stat };
+  });
+  at.setFiles(folded);
+  const button = (key: string) =>
+    at.scroller.querySelector<HTMLElement>(`[data-diff-file-key="${key}"]`);
+  await vi.waitFor(() => expect(button("folded-8")).toBeTruthy());
+  const header = button("folded-8");
+  const last = () => [...at.scroller.querySelectorAll("diffs-container")].at(-1);
+  const end = last();
+  at.scroller.scrollTop = 64;
+  await vi.waitFor(() => expect(last()).not.toBe(end));
+  expect(button("folded-8")).toBe(header);
+
+  at.setFiles(
+    folded.map((held) =>
+      held.Entry.Key === "folded-8"
+        ? { ...held, Problem: "failed", Stat: { additions: 900, deletions: 7 } }
+        : held,
+    ),
+  );
+  const retry = page.getByRole("button", { name: "Retry loading diff" });
+  await expect.element(retry).toBeInTheDocument();
+  await expect
+    .element(page.getByRole("group", { name: "900 additions, 7 deletions" }))
+    .toBeInTheDocument();
+  expect(at.scroller.querySelectorAll('[data-diff-file-key="folded-8"]')).toHaveLength(1);
+
+  at.scroller.scrollTop = 1_600;
+  await vi.waitFor(() => expect(button("folded-8")).toBeNull());
+  at.scroller.scrollTop = 0;
+  await expect.element(retry).toBeInTheDocument();
+  expect(button("folded-0")).toBeTruthy();
+});
+
 it("offers no + button while a note is being written, and lets another begin once its file goes", async () => {
   const at = await mount();
   await at.comment(2, 2);

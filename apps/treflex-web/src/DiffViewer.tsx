@@ -4,6 +4,9 @@ import {
   type CodeViewOptions,
   type DiffLineAnnotation,
   type FileDiffContentsLoader,
+  HEADER_FILENAME_SUFFIX_SLOT_ID,
+  HEADER_METADATA_SLOT_ID,
+  HEADER_PREFIX_SLOT_ID,
   type SelectedLineRange,
 } from "@pierre/diffs";
 import { type JSX, Portal } from "@solidjs/web";
@@ -99,8 +102,14 @@ function svgIcon(name: keyof typeof ICONS, className: string): SVGSVGElement {
   return svg;
 }
 
-// Pierre renders the prefix into a slot on the file's shadow host, so it lives in the page's DOM
-// and takes the page's classes.
+/** Fills a slot of the file's shadow root from outside it, where the page's classes apply. */
+function headerPart(slot: string, content: HTMLElement): HTMLElement {
+  const part = document.createElement("div");
+  part.slot = slot;
+  part.append(content);
+  return part;
+}
+
 function collapseButton(key: string, path: string, collapsed: boolean): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -324,6 +333,37 @@ export function DiffViewer<M extends IDiffMark>(
     }
     drawn.add(path);
   };
+  const headers = new WeakMap<HTMLElement, { Shows: string; Parts: HTMLElement[] }>();
+  /**
+   * Pierre's own header callbacks would do this, but it draws every folded file in view on each
+   * frame of a scroll, and refills what they return each time.
+   */
+  const fillHeader = (node: HTMLElement, { id, fileDiff, collapsed }: CodeViewDiffItem<M>) => {
+    const file = shown.get(id);
+    const path = fileDiffPath(fileDiff);
+    if (file?.Wanted) wantLines(path);
+    const stat = file?.Stat;
+    const problem = file?.Problem;
+    const Shows = JSON.stringify([id, path, collapsed === true, stat, problem]);
+    const before = headers.get(node);
+    if (before?.Shows === Shows && before.Parts.every((part) => part.parentNode === node)) return;
+    const prefix = headerPart(HEADER_PREFIX_SLOT_ID, collapseButton(id, path, collapsed === true));
+    const suffix = document.createElement("span");
+    suffix.className = "inline-flex items-center";
+    suffix.append(copyButton(path));
+    if (problem) suffix.append(problemButton(path, problem));
+    const Parts = [prefix, headerPart(HEADER_FILENAME_SUFFIX_SLOT_ID, suffix)];
+    if (hasControl) {
+      const metadata = document.createElement("span");
+      metadata.className = "flex items-center gap-3";
+      if (stat) metadata.append(statLabel(stat));
+      metadata.append(controls.element({ FileKey: id }));
+      Parts.push(headerPart(HEADER_METADATA_SLOT_ID, metadata));
+    } else if (stat) Parts.push(headerPart(HEADER_METADATA_SLOT_ID, statLabel(stat)));
+    for (const part of before?.Parts ?? []) if (part.parentNode === node) part.remove();
+    node.append(...Parts);
+    headers.set(node, { Shows, Parts });
+  };
   const workers = acquireDiffWorkers(untrack(() => props.scheme));
   const loadDiffFiles: FileDiffContentsLoader = async (fileDiff) => {
     if (props.loadFile === null) throw new Error("This diff's files can't be read.");
@@ -359,36 +399,14 @@ export function DiffViewer<M extends IDiffMark>(
       paddingBottom: 8,
     },
     layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
-    onPostRender: (node, instance, phase) => {
+    onPostRender: (node, instance, phase, { item }) => {
       if (phase === "unmount") return;
+      if (item.type === "diff") fillHeader(node, item);
       noteLongLines(node, DIFF_LINE_KINDS);
       props.onDrawn?.(node, instance);
       lines.flush();
     },
-    renderHeaderPrefix: (fileDiff, { item }) => {
-      const path = fileDiffPath(fileDiff);
-      if (shown.get(item.id)?.Wanted) wantLines(path);
-      return collapseButton(item.id, path, item.collapsed === true);
-    },
-    renderHeaderFilenameSuffix: (fileDiff, { item }) => {
-      const path = fileDiffPath(fileDiff);
-      const problem = shown.get(item.id)?.Problem;
-      const suffix = document.createElement("span");
-      suffix.className = "inline-flex items-center";
-      suffix.append(copyButton(path));
-      if (problem) suffix.append(problemButton(path, problem));
-      return suffix;
-    },
     renderAnnotation: ({ metadata }) => slots.element(metadata as M),
-    renderHeaderMetadata: (_fileDiff, { item }) => {
-      const stat = shown.get(item.id)?.Stat;
-      if (!hasControl) return stat ? statLabel(stat) : undefined;
-      const metadata = document.createElement("span");
-      metadata.className = "flex items-center gap-3";
-      if (stat) metadata.append(statLabel(stat));
-      metadata.append(controls.element({ FileKey: item.id }));
-      return metadata;
-    },
     onItemCollapsedChange: (_item, next) => {
       if ((next.collapsed === true) !== (_item.collapsed === true)) props.onToggle(next.id);
     },
