@@ -73,7 +73,7 @@ import { SidePaneHeader } from "./SidePaneHeader";
 import { subagentsTab } from "./subagentsOverview";
 import { SubagentsPanel } from "./SubagentsPanel";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
-import { TerminalPanel, TerminalTab, useTerminalMenuItem } from "./TerminalPanel";
+import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
 import { ThreadNow } from "./ThreadNowLines";
@@ -1085,7 +1085,7 @@ const ThreadBodyBody = () => {
   const launcher = () =>
     surfaceActions({
       BrowserAvailable: sessionPanels().Browser,
-      TerminalAvailable: sessionPanels().Terminal,
+      TerminalAvailable: sessionPanels().Details,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Diff,
       PullRequestAvailable: current() !== null,
@@ -1095,7 +1095,7 @@ const ThreadBodyBody = () => {
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") {
-      layout.openTerminalDrawer();
+      void dispatch(openTerminalTab, session);
     } else if (kind === "browser") {
       void dispatch(openBrowserTab, session);
     } else if (kind === "files") {
@@ -1206,11 +1206,6 @@ const ThreadBodyBody = () => {
           </Match>
           <Match when={front("issue")?.Panel} keyed>
             {(panel) => <IssuePanel panel={panel} />}
-          </Match>
-          <Match when={front("terminal")?.Panel} keyed>
-            {(panel) => (
-              <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
-            )}
           </Match>
           <Match when={front("subagents")}>
             <SubagentsPanel />

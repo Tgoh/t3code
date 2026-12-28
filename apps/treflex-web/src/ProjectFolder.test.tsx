@@ -8,7 +8,7 @@ import Environment, { newThread } from "./Environment";
 import type { IProjectCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireProject, IWireShellItem } from "./Infrastructure/wire";
-import { FolderHeader, ProjectMenu } from "./ProjectFolder";
+import { folderDot, FolderHeader, ProjectMenu } from "./ProjectFolder";
 import Shell from "./Shell";
 import { connect } from "./testing/server";
 import { setDraft } from "./ThreadSession";
@@ -128,6 +128,14 @@ it("a folder marks an archived project, and its actions button opens the menu un
     [8, 228],
     [230, 214],
   ]);
+});
+
+it("a closed folder's dot shows the thread that matters most", () => {
+  expect(folderDot(["done", "working", "failed", "approval"])).toBe("attention");
+  expect(folderDot(["done", "working", "failed"])).toBe("failed");
+  expect(folderDot(["done", "ready", "waiting"])).toBe("working");
+  expect(folderDot(["ready", "done"])).toBe("unread");
+  expect(folderDot(["ready"])).toBeNull();
 });
 
 it("archiving a project from its menu offers an Undo, and keeps its open new-thread draft", async () => {

@@ -37,9 +37,9 @@ import Shell, {
 import {
   MachineIcon,
   shownStatus,
-  STATUS_LABEL,
   STATUS_TONE,
   StatusIcon,
+  statusLabel,
   useRowConnection,
 } from "./ThreadCard";
 import { modelDisplay } from "./ThreadSession";
@@ -210,7 +210,7 @@ function RecentThreadRow(props: {
                   class={`inline-flex items-center gap-1 [&_svg]:size-3 ${STATUS_TONE[held()]}`}
                 >
                   <StatusIcon status={held()} />
-                  {STATUS_LABEL[held()]}
+                  {statusLabel(held(), props.thread)}
                 </span>
               )}
             </Show>
@@ -253,7 +253,7 @@ function useSpokenRow() {
       thread.title,
       environmentState().Replica.Shell.Projects[thread.projectId]?.title,
       environmentState().Label,
-      held === null ? null : STATUS_LABEL[held],
+      held === null ? null : statusLabel(held, thread),
       isCurrent(switcher, threadId) ? "current" : null,
       `${switcher.Order.indexOf(threadId) + 1} of ${switcher.Order.length}`,
     ]

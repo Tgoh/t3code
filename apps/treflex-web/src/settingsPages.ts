@@ -407,6 +407,13 @@ const GENERAL: ISettingsSection[] = [
         Control: switchControl,
         Applied: true,
       }),
+      clientRow("confirmTerminalClose", {
+        Id: "confirmTerminalClose",
+        Title: "Terminal close confirmation",
+        Description: "Ask before closing terminals and stopping their running processes.",
+        Control: switchControl,
+        Applied: true,
+      }),
     ],
   },
   {
