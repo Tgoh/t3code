@@ -398,3 +398,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** ProseMirror, under the composer, redraws a paragraph whose attributes change. The mask sees the new paragraph and marks it, and the two repeat without end. A saved draft with a match in it can freeze the page again on each load.
 - **Status:** reproduced on 2026-12-28 in stock web by typing an email address with the mode on. The marks were capped at 300 for the test, and it reached the cap at once. The freeze itself was seen in treflex with the same code.
 - **Treflex:** not affected; `broadcastMask.ts` never marks a node inside an editor.
+
+## Broadcast mode: an address next to a time stays readable
+
+- **Where:** `inlineText` in `apps/web/src/hooks/useBroadcastMode.ts`, which joins all the text in a list item, table cell or paragraph before matching it.
+- **What goes wrong:** separate boxes run together, so a sidebar row's title ending in "192.0.2.7" beside a time of "11m" reads as "192.0.2.711m", which no pattern matches. A key that follows another box's text loses its start the same way.
+- **Status:** reproduced on 2026-12-28 in treflex with the same code, and read in stock's.
+- **Treflex:** fixed in ours; each piece of text is matched alone too.
+
+## Broadcast mode: details show while they stream in, and outside the page
+
+- **Where:** the patterns in `apps/web/src/hooks/useBroadcastMode.ts`, `ThreadNotificationCoordinator.tsx` and `PullRequestGuideRunCoordinator.tsx`, and the Version and MCP URL rows and a task's webhook address in Settings.
+- **What goes wrong:** an email, address or key is covered only once enough of it has arrived to match, so its first part shows while a reply streams. Desktop notifications show thread titles and messages uncovered. This server's own web address, such as a private network name, matches no pattern and isn't marked.
+- **Status:** read in the code; not reproduced in stock.
+- **Treflex:** fixed in ours: unfinished details at the end of a text are covered, notifications have them replaced with dots, and those addresses are hidden.

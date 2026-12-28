@@ -98,7 +98,14 @@ function MachineSection() {
         <SettingsRowFrame
           title="Version"
           description={
-            config() ? `${config()!.environment.serverVersion} · ${location.origin}` : "Loading…"
+            <Show when={config()} fallback="Loading…">
+              {(held) => (
+                <>
+                  {held().environment.serverVersion} ·{" "}
+                  <span data-broadcast-private>{location.origin}</span>
+                </>
+              )}
+            </Show>
           }
         />
         <NetworkAccessRow />
@@ -316,7 +323,10 @@ function McpUrlRow(props: { link: EnvironmentCloudLinkStateResult | null }) {
           title="MCP URL"
           description={
             <>
-              {lead()} <span class="break-all select-text">{shown()}</span>
+              {lead()}{" "}
+              <span data-broadcast-private class="break-all select-text">
+                {shown()}
+              </span>
             </>
           }
           control={

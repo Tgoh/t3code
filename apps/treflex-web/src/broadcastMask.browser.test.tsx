@@ -5,6 +5,7 @@ import { Text } from "@tiptap/extension-text";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { setBroadcastMask } from "./broadcastMask";
+import { threadNotifier } from "./Infrastructure/notifications";
 
 beforeEach(() => setBroadcastMask(true));
 afterEach(() => {
@@ -44,6 +45,91 @@ it("masks text as it streams in, split across spans or in a shadow root, and lea
   await expectMasked("file@", "example.org");
   shadow.textContent = "public";
   await expectMasked();
+});
+
+it("masks a detail that runs into the next box's text in a list row", async () => {
+  document.body.innerHTML =
+    "<ul><li><div>Mail demo@example.org about 192.0.2.7</div><div>11m</div></li>" +
+    "<li><div>Keys</div><div>sk-ant-fakefakefake</div></li></ul>";
+  await expectMasked("demo@example.org", "192.0.2.7", "sk-ant-fakefakefake");
+});
+
+it("masks a detail from its first readable part, while the rest is still streaming in", async () => {
+  const message = document.createElement("p");
+  const streamed = document.createTextNode("");
+  message.append(streamed);
+  document.body.append(message);
+  const steps = [
+    ["Write to demo@", "demo@"],
+    ["Write to demo@exam", "demo@exam"],
+    ["Write to demo@example.org", "demo@example.org"],
+    ["Connect to 192.0.2.", "192.0.2."],
+    ["Use sk-ant", "sk-ant"],
+    ["Set password: fak", "password: fak"],
+  ] as const;
+  for (const [text, hidden] of steps) {
+    streamed.data = text;
+    await expectMasked(hidden);
+  }
+  for (const text of ["Version 1.2.3", "Ask @reviewer", "The token count is 12"]) {
+    streamed.data = text;
+    await expectMasked();
+  }
+});
+
+it("takes the details out of a desktop notification, which the mask can't cover", () => {
+  const shown: Array<[string, string | undefined]> = [];
+  vi.stubGlobal(
+    "Notification",
+    class {
+      static permission = "granted";
+      constructor(title: string, options: NotificationOptions) {
+        shown.push([title, options.body]);
+      }
+      addEventListener() {}
+      close() {}
+    },
+  );
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const stop = new AbortController();
+  onTestFinished(() => {
+    stop.abort();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  let methods: Record<string, (ctx: unknown, ...args: unknown[]) => void> = {};
+  threadNotifier(
+    {} as never,
+    {
+      signal: stop.signal,
+      emit: async () => {},
+      methods: (given: typeof methods) => {
+        methods = given;
+      },
+    } as never,
+  );
+  const show = () =>
+    methods.show!(
+      {},
+      {
+        ThreadId: "t-1",
+        Kind: "completion",
+        Status: "completion",
+        Title: "Mail demo@example.org",
+        Body: "Moved 192.0.2.1 over",
+        Tag: "t-1",
+        InApp: false,
+        Viewing: false,
+      },
+    );
+  methods.setMode!({}, "notifications", false, false);
+  show();
+  setBroadcastMask(false);
+  show();
+  expect(shown).toEqual([
+    ["Mail •••", "Moved ••• over"],
+    ["Mail demo@example.org", "Moved 192.0.2.1 over"],
+  ]);
 });
 
 it("masks a field while its value is sensitive", async () => {

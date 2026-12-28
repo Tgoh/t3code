@@ -11,6 +11,11 @@ const SENSITIVE = new RegExp(
     /\b(?:sk[-_]|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AIza|AKIA|npm_|hf_)[\w-]{8,}/,
     /\b(?:bearer\s+|[\w-]{0,64}(?:api[_-]?key|token|password|secret)\b["']?\s*[:=]\s*["']?)[\w.+/%=~-]{6,}/,
     /(?:US\$|[$€£])\s?\d[\d,.\u00a0\u202f]*|\b\d[\d,.\u00a0\u202f]{0,32}\s?(?:US\$|\$US\b|[$€£]|USD\b)/,
+    // The rest aren't in stock: details still being streamed or typed, at the end of the text.
+    /[\w.+%-]{1,64}@[\w.-]*$/,
+    /\b(?:\d{1,3}\.){3}$/,
+    /\b(?:sk[-_]|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AIza|AKIA|npm_|hf_)[\w-]{0,7}$/,
+    /\b(?:bearer\s+|[\w-]{0,64}(?:api[_-]?key|token|password|secret)\b["']?\s*[:=]\s*["']?)[\w.+/%=~-]{1,5}$/,
   ]
     .map((pattern) => pattern.source)
     .join("|"),
@@ -61,6 +66,29 @@ const editorOf = (node: Element | null): HTMLElement | null =>
 
 const isSensitive = (text: string) => text.search(SENSITIVE) >= 0;
 
+const spansIn = (text: string, offset = 0) =>
+  Array.from(text.matchAll(SENSITIVE), (match) => ({
+    Start: offset + match.index,
+    End: offset + match.index + match[0].length,
+  }));
+
+/**
+ * Matches each part alone as well as the joined text: "192.0.2.7" in a row beside a time of "11m"
+ * joins into "192.0.2.711m", which is no address.
+ */
+function sensitiveSpans(text: string, parts: ITextPart[]): Array<{ Start: number; End: number }> {
+  const found = spansIn(text);
+  if (parts.length > 1)
+    for (const part of parts) found.push(...spansIn(text.slice(part.Start, part.End), part.Start));
+  const spans: typeof found = [];
+  for (const span of found.sort((left, right) => left.Start - right.Start)) {
+    const last = spans.at(-1);
+    if (last !== undefined && span.Start < last.End) last.End = Math.max(last.End, span.End);
+    else spans.push(span);
+  }
+  return spans;
+}
+
 /** Hides sensitive text on the page, shadow roots included, until the returned function is called. */
 export function maskBroadcastText(): () => void {
   // Undefined in browsers without the CSS Highlight API, where whole blocks are hidden instead.
@@ -94,15 +122,14 @@ export function maskBroadcastText(): () => void {
     const { Text, Parts } = inlineText(root);
     const painted: IMaskedRange[] = [];
     let index = 0;
-    for (const match of Text.matchAll(SENSITIVE)) {
-      const end = match.index + match[0].length;
+    for (const { Start: start, End: end } of sensitiveSpans(Text, Parts)) {
       while (index < Parts.length) {
         const part = Parts[index]!;
         if (part.Start >= end) break;
-        if (part.End > match.index && part.End > part.Start) {
+        if (part.End > start && part.End > part.Start) {
           const range = new StaticRange({
             startContainer: part.Node,
-            startOffset: Math.max(0, match.index - part.Start),
+            startOffset: Math.max(0, start - part.Start),
             endContainer: part.Node,
             endOffset: Math.min(part.End, end) - part.Start,
           });
@@ -126,9 +153,10 @@ export function maskBroadcastText(): () => void {
       if (mask) paint(root, mask);
       else if (root instanceof Element && !root.matches("input, textarea")) {
         const editor = editorOf(root);
+        const { Text, Parts } = inlineText(root);
         (editor ?? root).toggleAttribute(
           "data-broadcast-mask",
-          isSensitive(editor?.innerText ?? inlineText(root).Text),
+          editor ? isSensitive(editor.innerText) : sensitiveSpans(Text, Parts).length > 0,
         );
       }
     }
@@ -217,3 +245,7 @@ export function setBroadcastMask(on: boolean): void {
   unmask?.();
   unmask = on ? maskBroadcastText() : null;
 }
+
+/** Text for outside the page, such as a desktop notification, where the mask can't cover it. */
+export const broadcastText = (text: string): string =>
+  unmask === null ? text : text.replace(SENSITIVE, "•••");
