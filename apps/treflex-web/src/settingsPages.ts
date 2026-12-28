@@ -1711,6 +1711,7 @@ export const PROVIDER_HEALTH_ID = "providerHealthInterval";
 export const DELETE_NOW_ID = "storageDeleteNow";
 export const DIAGNOSTICS_ID = "diagnostics";
 export const TELEMETRY_EXPORT_ID = "telemetryExport";
+export const DEFAULT_ACTIONS_ID = "projectActions";
 export const hostSettingsId = (kind: string) => `sourceControlHost-${kind}`;
 
 // Follows sourceControlHostSearchItems in settingsSearch.ts.
@@ -1766,6 +1767,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   { Id: "projectPin", Title: "Pin", Page: "projects", Description: "Pinned projects" },
   { Id: "projectArchive", Title: "Archive", Page: "projects", Description: "Archive project" },
   { Id: "removeProject", Title: "Remove project", Page: "projects", Description: "Delete" },
+  {
+    Id: DEFAULT_ACTIONS_ID,
+    Title: "Default actions",
+    Page: "projects",
+    Description: "commands scripts setup run dev server checkout worktree",
+  },
   { Id: "keybindings", Title: "Keybindings", Page: "keybindings", Description: "Shortcuts keys" },
   {
     Id: "voiceDestination",

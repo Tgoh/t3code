@@ -44,7 +44,7 @@ export interface IScriptEdits extends Entity<IScriptEdits> {
   /** Whether this client's session may change keyboard shortcuts. */
   MayBind: boolean;
   /** The last save's reply, until the config stream moves on from `Streamed`. */
-  Saved: { ProjectId: string; Streamed: string; Settings: ServerSettings } | null;
+  Saved: { ProjectId: string | null; Streamed: string; Settings: ServerSettings } | null;
 }
 
 export const getDefaultScriptEdits = (
@@ -85,20 +85,34 @@ export function* threadScripts(draft: IThreadPart): SelectorGenerator<readonly P
   return settings === null ? project.scripts : resolveProjectScripts(settings, project);
 }
 
+const NO_SCRIPTS: readonly ProjectScript[] = [];
+
+/** The scripts every project without its own runs. */
+export function* defaultScripts(draft: Entity<any>): SelectorGenerator<readonly ProjectScript[]> {
+  return (yield* streamedSettings(draft))?.defaultProjectScripts ?? NO_SCRIPTS;
+}
+
 interface IScriptChange {
   Settings: ServerSettings;
-  Project: IScriptProject;
+  /** Null for the environment's default scripts. */
+  Project: IScriptProject | null;
   Scripts: readonly ProjectScript[];
 }
 
-const listOf = (settings: ServerSettings, project: IScriptProject) =>
-  JSON.stringify(resolveProjectScripts(settings, project));
+const scriptsIn = (settings: ServerSettings, project: IScriptProject | null) =>
+  project === null ? settings.defaultProjectScripts : resolveProjectScripts(settings, project);
 
-/** The project's scripts as the server last had them, or null before its settings arrive. */
-function* current(draft: IScriptEdits, projectId: string): SelectorGenerator<IScriptChange | null> {
+const listOf = (settings: ServerSettings, project: IScriptProject | null) =>
+  JSON.stringify(scriptsIn(settings, project));
+
+/** The scripts as the server last had them, or null before its settings arrive. */
+function* current(
+  draft: IScriptEdits,
+  projectId: string | null,
+): SelectorGenerator<IScriptChange | null> {
   const streamed = yield* streamedSettings(draft);
-  const project = yield* projectOf(draft, projectId);
-  if (streamed === null || project === null) return null;
+  const project = projectId === null ? null : yield* projectOf(draft, projectId);
+  if (streamed === null || (projectId !== null && project === null)) return null;
   const saved = draft.Saved;
   const settings =
     saved !== null && saved.ProjectId === projectId && saved.Streamed === listOf(streamed, project)
@@ -107,35 +121,42 @@ function* current(draft: IScriptEdits, projectId: string): SelectorGenerator<ISc
   return {
     Settings: settings,
     Project: project,
-    Scripts: resolveProjectScripts(settings, project),
+    Scripts: scriptsIn(settings, project),
   };
 }
 
-const NOT_LOADED = "The project's settings aren't loaded yet.";
+const NOT_LOADED = "The action settings aren't loaded yet.";
+
+function scriptsPatch(
+  { Settings: settings, Project: project }: IScriptChange,
+  next: readonly ProjectScript[],
+  overrides: boolean,
+) {
+  if (project === null) return { defaultProjectScripts: next };
+  if (!overrides) return { projectScriptOverrides: { [project.id]: next } };
+  return {
+    projectSettingsOverrides: {
+      [project.id]: {
+        ...settings.projectSettingsOverrides[project.id],
+        defaultProjectScripts: next,
+      },
+    },
+  };
+}
 
 function* writeScripts(
   draft: IScriptEdits,
   held: IScriptChange,
   next: readonly ProjectScript[],
 ): ActionGenerator<string | null> {
-  const { Settings: settings, Project: project } = held;
+  const { Project: project } = held;
   const overrides =
     (yield* getData(draft, "Replica"))?.Config?.environment?.capabilities
       .projectSettingsOverrides === true;
-  const patch = overrides
-    ? {
-        projectSettingsOverrides: {
-          [project.id]: {
-            ...settings.projectSettingsOverrides[project.id],
-            defaultProjectScripts: next,
-          },
-        },
-      }
-    : { projectScriptOverrides: { [project.id]: next } };
   const [failure, reply] = yield* attempt(
     updateServerSettingsEffect({
       EnvironmentId: draft.EnvironmentId,
-      Patch: patch as unknown as IWireSettingsPatch,
+      Patch: scriptsPatch(held, next, overrides) as unknown as IWireSettingsPatch,
       InstanceMutation: null,
     }),
     ServerError,
@@ -147,21 +168,27 @@ function* writeScripts(
   draft.Saved =
     list === listOf(saved, project)
       ? null
-      : { ProjectId: project.id, Streamed: list, Settings: saved };
+      : { ProjectId: project?.id ?? null, Streamed: list, Settings: saved };
   return null;
 }
 
+/** Whether another list still has the script once this one is left with `next`. */
 function* keptElsewhere(
   draft: IScriptEdits,
   { Settings: settings, Project: project }: IScriptChange,
+  next: readonly ProjectScript[],
   scriptId: string,
 ): SelectorGenerator<boolean> {
-  const projects = (yield* getData(draft, "Replica"))?.Shell.Projects ?? {};
-  const others = Object.values(projects).filter((other) => other.id !== project.id);
+  const projects = Object.values((yield* getData(draft, "Replica"))?.Shell.Projects ?? {});
+  if (project === null)
+    return environmentScriptIds(
+      { ...settings, defaultProjectScripts: next },
+      projects as unknown as IScriptProject[],
+    ).includes(scriptId);
   const { [project.id]: _own, ...otherOverrides } = settings.projectSettingsOverrides;
   return environmentScriptIds(
     { ...settings, projectSettingsOverrides: otherOverrides },
-    others as unknown as IScriptProject[],
+    projects.filter((other) => other.id !== project.id) as unknown as IScriptProject[],
   ).includes(scriptId);
 }
 
@@ -196,11 +223,12 @@ function* bind(
 
 /**
  * Adds a script, or with a `scriptId` changes that one. `created` says an earlier try added it and
- * only its shortcut failed, so it is saved even if the config stream hasn't shown it yet.
+ * only its shortcut failed, so it is saved even if the config stream hasn't shown it yet. A null
+ * `projectId` is the environment's default scripts.
  */
 export const saveScript = action(function* saveScript(
   draft: IScriptEdits,
-  projectId: string,
+  projectId: string | null,
   scriptId: string | null,
   input: IScriptInput,
   created = false,
@@ -238,10 +266,10 @@ export const saveScript = action(function* saveScript(
   return { ScriptId: id, Error: changesKeys ? yield* bind(draft, id, rule) : null };
 });
 
-/** Deletes a script, and its shortcut unless another project's script shares it. */
+/** Deletes a script, and its shortcut unless a script elsewhere shares it. */
 export const deleteScript = action(function* deleteScript(
   draft: IScriptEdits,
-  projectId: string,
+  projectId: string | null,
   scriptId: string,
 ): ActionGenerator {
   const held = yield* select((edits: IScriptEdits) => current(edits, projectId), draft);
@@ -249,8 +277,16 @@ export const deleteScript = action(function* deleteScript(
   if (held === null || script === undefined) return;
   const next = held.Scripts.filter((other) => other !== script);
   let refused = yield* writeScripts(draft, held, next);
-  const kept = yield* select((edits: IScriptEdits) => keptElsewhere(edits, held, scriptId), draft);
+  const kept = yield* select(
+    (edits: IScriptEdits) => keptElsewhere(edits, held, next, scriptId),
+    draft,
+  );
   if (refused === null && draft.MayBind && !kept) refused = yield* bind(draft, scriptId, null);
-  if (refused === null) yield* toast({ Kind: "success", Title: `Deleted action "${script.name}"` });
-  else yield* toastFailure("Could not delete action", { message: refused } as ServerError);
+  if (refused !== null)
+    yield* toastFailure(
+      projectId === null ? "Failed to save project actions" : "Could not delete action",
+      { message: refused } as ServerError,
+    );
+  else if (projectId !== null)
+    yield* toast({ Kind: "success", Title: `Deleted action "${script.name}"` });
 });

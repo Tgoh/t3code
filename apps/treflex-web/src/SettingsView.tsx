@@ -21,6 +21,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
+import { DefaultActions } from "./DefaultActions";
 import {
   DETAILS_ITEMS,
   detailsVisibility,
@@ -46,6 +47,7 @@ import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { SecretsSettings } from "./SecretsSettings";
 import {
   builtSettingsPage,
+  DEFAULT_ACTIONS_ID,
   descriptionParts,
   type ISettingRow,
   type ISettingsHeld,
@@ -107,7 +109,6 @@ import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
 import { VoiceSetup } from "./VoiceSettings";
-import type { IShell } from "./Shell";
 import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
 import {
   chooseNotificationMode as chooseNotificationModeAction,
@@ -122,6 +123,8 @@ import { setAppearanceMode } from "./Preferences";
 const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
 const SCOPE_SEARCH_THRESHOLD = 6;
+const ALL_PROJECTS = "";
+const ALL_PROJECTS_LABEL = "All projects";
 
 const loading = "m-0 px-4 text-[13px] text-muted-foreground";
 const note = "m-0 px-4 text-[13px] text-muted-foreground [&_code]:text-[12px]";
@@ -137,6 +140,13 @@ export function SettingsView(props: { page: string }) {
   const environmentState = useEntity(environment);
   const page = () => builtSettingsPage(props.page);
   const label = () => settingsPageOf(page())?.Label ?? "";
+  // Null follows the open thread's project.
+  const [projectScope, setProjectScope] = createSignal<string | null>(null);
+  const scopeTo = (item: ISettingsSearchItem) => {
+    if (item.Page !== "projects") return;
+    if (item.Id === DEFAULT_ACTIONS_ID) setProjectScope(ALL_PROJECTS);
+    else setProjectScope((held) => (held === ALL_PROJECTS ? null : held));
+  };
   return (
     <div class="flex h-full min-h-0 flex-col">
       <PageHeader variant="page">
@@ -157,7 +167,7 @@ export function SettingsView(props: { page: string }) {
         </Button>
       </PageHeader>
       <div class="flex min-h-0 flex-1">
-        <SettingsNav page={settingsNavId(page())} />
+        <SettingsNav page={settingsNavId(page())} onOpen={scopeTo} />
         <div class="min-w-0 flex-1 overflow-y-auto">
           <div
             class={`mx-auto flex flex-col px-6 pt-6 pb-12 ${page() === "diagnostics" ? "max-w-6xl gap-10" : "max-w-4xl gap-8"}`}
@@ -215,7 +225,9 @@ export function SettingsView(props: { page: string }) {
                 </Caught>
               </Match>
               <Match when={page() === "projects"}>
-                <ProjectsPage state={environmentState().Replica.Shell} />
+                <Shell value={environmentState().Replica.Shell}>
+                  <ProjectsPage scope={projectScope()} onScope={setProjectScope} />
+                </Shell>
               </Match>
               <Match when={page() === "keybindings"}>
                 <KeybindingsPage />
@@ -264,7 +276,7 @@ const SNOOZE_SECTION_INDEX = SETTINGS_SECTIONS.threads.findIndex(
 
 const SEARCH_ITEMS = settingsSearchItems();
 
-function SettingsNav(props: { page: string }) {
+function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) => void }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const [query, setQuery] = createSignal("");
@@ -285,6 +297,7 @@ function SettingsNav(props: { page: string }) {
   const [searchBox, setSearchBox] = createSignal<HTMLInputElement>();
   const open = (item: ISettingsSearchItem) => {
     setQuery("");
+    props.onOpen(item);
     const loaded = item.Page === "providers" ? loadProvidersSettings() : null;
     void dispatch(openView, environment, { Kind: "settings", Page: item.Page })
       .then(() => loaded)
@@ -438,6 +451,7 @@ export function SettingsSection(props: {
   title: string;
   icon?: JSX.Element;
   action?: JSX.Element;
+  description?: string;
   plain?: boolean;
   children: JSX.Element;
 }) {
@@ -449,6 +463,9 @@ export function SettingsSection(props: {
           {props.title}
         </h2>
         {props.action}
+        <Show when={props.description}>
+          {(text) => <p class="m-0 w-full text-xs text-muted-foreground">{text()}</p>}
+        </Show>
       </div>
       <div
         class={
@@ -940,7 +957,7 @@ function ThreadDetailsItemsRow() {
 const loadProvidersSettings = () => import("./ProvidersSettings");
 const ProvidersSettings = lazy(loadProvidersSettings);
 
-const ProjectsPageBody = () => {
+const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string) => void }) => {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
@@ -951,14 +968,15 @@ const ProjectsPageBody = () => {
       left.title.localeCompare(right.title),
     ),
   );
-  const [picked, setPicked] = createSignal<string | null>(null);
   const project = () =>
-    shellState().Projects[picked() ?? environmentCurrentProjectId() ?? ""] ?? null;
+    shellState().Projects[props.scope ?? environmentCurrentProjectId() ?? ALL_PROJECTS] ?? null;
   const [removing, setRemoving] = createSignal<IWireProject | null>(null);
   const [scopeMenu, setScopeMenu] = createSignal<HTMLElement | null>(null);
   const [scopeQuery, setScopeQuery] = createSignal("");
-  const scopeLabel = () => project()?.title ?? "Choose a project";
+  const scopeLabel = () => project()?.title ?? ALL_PROJECTS_LABEL;
   const searchable = () => projects().length > SCOPE_SEARCH_THRESHOLD;
+  const allMatches = () =>
+    ALL_PROJECTS_LABEL.toLowerCase().includes(scopeQuery().trim().toLowerCase());
   const scopeMatches = createMemo(() => {
     const needle = scopeQuery().trim().toLowerCase();
     return projects().filter((entry) =>
@@ -1006,7 +1024,7 @@ const ProjectsPageBody = () => {
           <Show
             when={!searchable()}
             fallback={
-              <Combobox value={project()?.id ?? null}>
+              <Combobox value={project()?.id ?? ALL_PROJECTS}>
                 <ComboboxPopup anchor={anchor()} class="w-80" onClose={() => setScopeMenu(null)}>
                   <ComboboxSearchInput
                     aria-label="Search projects"
@@ -1015,15 +1033,31 @@ const ProjectsPageBody = () => {
                     onInput={(event) => setScopeQuery(event.currentTarget.value)}
                   />
                   <ComboboxEmpty>
-                    <Show when={scopeMatches().length === 0}>No matches found.</Show>
+                    <Show when={scopeMatches().length === 0 && !allMatches()}>
+                      No matches found.
+                    </Show>
                   </ComboboxEmpty>
                   <ComboboxList nativeScrollbars>
+                    <Show when={allMatches()}>
+                      <ComboboxItem
+                        value={ALL_PROJECTS}
+                        onClick={() => {
+                          props.onScope(ALL_PROJECTS);
+                          setScopeMenu(null);
+                        }}
+                      >
+                        <span class="min-w-0 flex-1 truncate">{ALL_PROJECTS_LABEL}</span>
+                        <Show when={project() === null}>
+                          <Icons.Check aria-hidden="true" class="size-3.5 shrink-0" />
+                        </Show>
+                      </ComboboxItem>
+                    </Show>
                     <For each={scopeMatches()}>
                       {(entry) => (
                         <ComboboxItem
                           value={entry.id}
                           onClick={() => {
-                            setPicked(entry.id);
+                            props.onScope(entry.id);
                             setScopeMenu(null);
                           }}
                         >
@@ -1044,7 +1078,16 @@ const ProjectsPageBody = () => {
           >
             <MenuPopup anchor={anchor()} align="start" onClose={() => setScopeMenu(null)}>
               <div class="w-72 max-w-full">
-                <MenuRadioGroup value={project()?.id ?? ""} onValueChange={setPicked}>
+                <MenuRadioGroup
+                  value={project()?.id ?? ALL_PROJECTS}
+                  onValueChange={(next) => props.onScope(next)}
+                >
+                  <MenuRadioItem value={ALL_PROJECTS} closeOnClick label={ALL_PROJECTS_LABEL}>
+                    <span class="flex min-w-0 items-center gap-2">
+                      <span class="min-w-0 flex-1 truncate">{ALL_PROJECTS_LABEL}</span>
+                      <MenuRadioItemIndicator />
+                    </span>
+                  </MenuRadioItem>
                   <For each={projects()}>
                     {(entry) => (
                       <MenuRadioItem value={entry.id} closeOnClick label={entry.title}>
@@ -1068,7 +1111,10 @@ const ProjectsPageBody = () => {
         when={project()}
         keyed
         fallback={
-          <p class={loading}>Choose a project to manage its name, icon, checkouts and actions.</p>
+          <>
+            <p class={loading}>Choose a project to manage its name, icon, checkouts and actions.</p>
+            <DefaultActions />
+          </>
         }
       >
         {(current) => (
@@ -1168,13 +1214,6 @@ const ProjectsPageBody = () => {
         {(target) => <RemoveProjectDialog project={target()} onClose={() => setRemoving(null)} />}
       </Presence>
     </>
-  );
-};
-const ProjectsPage = (props: { state: IShell }) => {
-  return (
-    <Shell value={props.state}>
-      <ProjectsPageBody />
-    </Shell>
   );
 };
 
