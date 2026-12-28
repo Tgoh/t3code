@@ -568,11 +568,11 @@ const PendingQuestionBody = (
                 overlayScrollbars
                 class="max-h-[min(50vh,28rem)]"
               >
-                <div ref={content} class="pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere">
-                  <div class="pt-0.5 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
+                <div ref={content} class="pt-0 pr-4 pb-1 pl-6 wrap-anywhere sm:pl-5.5">
+                  <div class="pt-0.5 text-foreground/85 [&_.chat-markdown]:text-inherit!">
                     <Markdown text={question().question} fromUser />
                   </div>
-                  <div ref={options} class="mt-1.5 -ml-1.5" onFocusOut={keepFocus}>
+                  <div ref={options} class="mt-1.5 -ml-2 sm:-ml-1.5" onFocusOut={keepFocus}>
                     <For each={question().options}>
                       {(option, index) => {
                         const value = () => option.value ?? option.label;
@@ -580,7 +580,7 @@ const PendingQuestionBody = (
                           <div>
                             <button
                               type="button"
-                              class="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 bg-transparent py-1.5 pr-0 pl-1.5 text-start [font:inherit] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)] hover:enabled:not-aria-pressed:bg-[color-mix(in_srgb,var(--muted)_30%,transparent)] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:text-foreground"
+                              class="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 bg-transparent py-1.5 pr-0 pl-2 text-start sm:pl-1.5 [font:inherit] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)] hover:enabled:not-aria-pressed:bg-[color-mix(in_srgb,var(--muted)_30%,transparent)] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:text-foreground"
                               aria-pressed={selected(value()) ? "true" : "false"}
                               disabled={locked()}
                               onClick={() => choose(question(), value())}
@@ -598,20 +598,20 @@ const PendingQuestionBody = (
                                   {option.label}
                                 </span>
                                 <Show when={option.description !== option.label}>
-                                  <span class="text-[12px] text-secondary-label">
+                                  <span class="text-2xs text-secondary-label">
                                     {option.description}
                                   </span>
                                 </Show>
                               </span>
                               <Show when={index() < 9}>
-                                <span class={`${QUESTION_MARK} min-w-6`}>
+                                <span class="flex h-5 min-w-7 flex-none items-center justify-end sm:min-w-6">
                                   <Kbd>{`${badgePrefix()}${index() + 1}`}</Kbd>
                                 </span>
                               </Show>
                             </button>
                             <Show when={option.preview}>
                               {(preview) => (
-                                <div class="pt-0 pr-2 pb-1.5 pl-8 text-[12px] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)]">
+                                <div class="pt-0 pr-2 pb-1.5 pl-9 text-foreground/70 sm:pl-8 [&_.chat-markdown]:text-xs! [&_.chat-markdown]:text-inherit!">
                                   <Markdown text={preview()} fromUser />
                                 </div>
                               )}
