@@ -134,8 +134,10 @@ export function LineNoteDraft(props: {
         }
         onKeyDown={submitOnShortcut}
       />
-      <div class="mt-1.5 flex flex-wrap items-center gap-1">
-        <span class="mr-auto text-3xs text-muted-foreground/70">{SUBMIT_HINT}</span>
+      <div class="mt-1.5 flex flex-wrap items-center justify-end gap-1">
+        <span class="mr-auto text-3xs text-muted-foreground/70 pointer-coarse:hidden">
+          {SUBMIT_HINT}
+        </span>
         <Show when={voice}>{(held) => <FieldDictation voice={held()} box={() => box} />}</Show>
         <Button variant="ghost-muted" size="xs" onClick={cancel}>
           Cancel

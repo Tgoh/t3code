@@ -338,7 +338,7 @@ Dictation transcribes on this client's own server with a local model, as stock's
 - "Add to agent" on a pull request's lines is off while it's being dictated, where stock waits for the words.
 - The server transcribes one live recording at a time, for every client connected to it, so dictating in stock and here at once refuses the second.
 - No dictating into the preview annotator's comment box. Comments on selected text in messages, which stock can dictate, aren't built here.
-- A comment card shows the message box's recording controls in a smaller size, where stock draws level bars over the empty field and turns the mic into Stop. The cursor isn't put back after the transcript lands in a card. On a phone, a question's answer keeps its mic here; stock's hides it.
+- A comment card shows the message box's recording controls in a smaller size, where stock draws level bars over the empty field and turns the mic into Stop. The cursor isn't put back after the transcript lands in a card. On a phone, a question's answer keeps its mic here; stock's hides it. On a touch screen, a comment card on a file or a diff hides "Ctrl + Enter to send", which stock shows, so its buttons fit on one line.
 - Tested in desktop Chromium with `getUserMedia` stubbed to play a recorded WAV through Web Audio, on the dev server and on the production build with its service worker in control, both streaming and buffered, and a send after dictation on Haiku. A real iPhone isn't tested. iOS needs the HTTPS (Tailscale) address, may ask for the microphone again in each home-screen app session, and ends the capture when the app goes to the background, which shows as "Mic disconnected" with Record again.
 
 ## Open: reading `packages/` restarts the dev server on Windows
