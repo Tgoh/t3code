@@ -1,3 +1,4 @@
+import { toggleThreadGroupCollapse } from "@t3tools/client-runtime/state/thread-groups";
 import {
   type ActionGenerator,
   attempt,
@@ -30,11 +31,13 @@ import {
   sidebarThreads,
   splitsWorking,
   subagentRequests,
+  threadGroupsOn,
 } from "./Shell";
 import { SETTLED_PAGE } from "./olderSettled";
 import { type ISidebarLayout, layoutSidebar } from "./sidebarLayout";
 import { autoRefreshLimits } from "./Settings";
 import { applyTerminalLook } from "./Terminal";
+import type { IGroupSection } from "./threadGroups";
 import { loadUsage, usageDays, usageMetric } from "./UsagePage";
 import { liveScope } from "./threadSearch";
 
@@ -99,6 +102,18 @@ export const toggleFolder = action(function* toggleFolder(
   const held = draft.Local.Preferences.ClosedFolders;
   yield* setPreferences(draft, {
     ClosedFolders: toggled(held, projectId, !held.includes(projectId)),
+  });
+});
+
+/** Folds or unfolds a thread group. Snoozed and Settled remember theirs apart from the lists above. */
+export const toggleGroup = action(function* toggleGroup(
+  draft: IEnvironment,
+  section: IGroupSection,
+  groupId: string,
+): ActionGenerator {
+  const held = draft.Local.Preferences.ToggledGroups;
+  yield* setPreferences(draft, {
+    ToggledGroups: toggleThreadGroupCollapse(held, section, groupId),
   });
 });
 
@@ -220,6 +235,7 @@ export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarL
     Held: yield* heldRows(shell),
     Shelves: draft.Local.Shelves,
     Older: shell.OlderSettled,
+    Grouped: yield* threadGroupsOn(shell),
   });
 }
 

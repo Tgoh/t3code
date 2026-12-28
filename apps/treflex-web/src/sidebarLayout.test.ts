@@ -8,6 +8,7 @@ import { type ISidebarInput, layoutSidebar, restorableProjects } from "./sidebar
 const preferences: IPreferences = {
   GroupByProject: false,
   ClosedFolders: [],
+  ToggledGroups: [],
   ProjectOrder: [],
   HiddenProjects: [],
   ProjectScope: [],
@@ -74,6 +75,7 @@ const layout = (threads: object[], input: Partial<ISidebarInput>) =>
       SettledFailed: false,
     },
     Older: null,
+    Grouped: false,
     ...input,
   });
 

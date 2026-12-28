@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import {
   type EnvironmentMachineKind,
+  type ProjectIconColor,
   resolveEnvironmentMachineKind,
   type ThreadIssueLink,
 } from "@t3tools/contracts";
@@ -86,6 +87,8 @@ import { ThreadPullRequestBadge } from "./ThreadPullRequestBadge";
 import type { IInstanceBadge } from "./modelOptions";
 import type { ISweepAction } from "./rowSweep";
 import { modelDisplay } from "./ThreadSession";
+import { ThreadGroupItems } from "./ThreadGroupItems";
+import { GROUP_TINTS } from "./threadGroups";
 import { confirmationCopy, type IThreadConfirmation } from "./threadSelection";
 import { relativeTime, shortTimestamp, timeUntil } from "./timestamps";
 import {
@@ -435,6 +438,31 @@ function ThreadHoverCard(props: {
 
 export type ICardSection = "active" | "pinned" | "snoozed" | "settled";
 
+/** Where a row sits under its thread group's heading. */
+export interface ICardGroup {
+  Last: boolean;
+  /** Its group holds the open thread. */
+  Active: boolean;
+  /** Its group has threads of other projects. */
+  Mixed: boolean;
+  Tint: ProjectIconColor | undefined;
+}
+
+/** The line from a group's heading to one of its rows. */
+function GroupBranch(props: { group: ICardGroup }) {
+  return (
+    <span
+      aria-hidden="true"
+      class={`pointer-events-none relative w-5 flex-none text-sidebar-foreground ${props.group.Active ? "opacity-40" : "opacity-20"}`}
+    >
+      <Show when={!props.group.Last}>
+        <span class="absolute -top-[5px] bottom-0 left-3 border-l border-current" />
+      </Show>
+      <span class="absolute -top-[5px] left-3 h-[22px] w-2 rounded-bl border-b border-l border-current" />
+    </span>
+  );
+}
+
 export function RenameInput(props: { title: string; onDone: (title: string | null) => void }) {
   const [finished, setFinished] = createSignal(false);
   const [input, setInput] = createSignal<HTMLInputElement>();
@@ -468,8 +496,10 @@ export function RenameInput(props: { title: string; onDone: (title: string | nul
 export function ThreadCard(props: {
   thread: IWireThreadShell;
   section: ICardSection;
-  /** Inside a project folder: one line, without the project. */
+  /** Inside a project folder or a thread group: one line, without the project's name. */
   compact: boolean;
+  /** Its place under a thread group's heading, or null outside one. */
+  group?: ICardGroup | null;
   showProvider: boolean;
   renaming: boolean;
   second: number;
@@ -664,7 +694,17 @@ export function ThreadCard(props: {
   );
   return (
     <li
-      class="data-dragging:opacity-40"
+      class={[
+        "data-dragging:opacity-40",
+        props.group && [
+          "relative flex",
+          props.group.Tint !== undefined && [
+            "isolate after:absolute after:-top-[5px] after:right-0 after:bottom-0 after:left-0 after:-z-10 in-data-folder-group:after:left-3.5",
+            props.group.Last && "after:rounded-b-md",
+            GROUP_TINTS[props.group.Tint],
+          ],
+        ],
+      ]}
       id={props.search?.id}
       role={props.search ? "option" : undefined}
       aria-selected={props.search ? (props.search.highlighted ? "true" : "false") : undefined}
@@ -673,8 +713,9 @@ export function ThreadCard(props: {
       data-pin-folder={props.onDragStart ? props.thread.projectId : undefined}
       data-dragging={props.dragging ? "" : undefined}
     >
+      <Show when={props.group}>{(group) => <GroupBranch group={group()} />}</Show>
       <div
-        class="group/card block w-full cursor-pointer rounded-md border-0 bg-(--row-tint) px-2.5 py-2 text-left [--row-tint:transparent] not-data-selected:not-data-multi-selected:hover:[--row-tint:var(--contrast-sidebar-row-hover)] not-data-selected:not-data-multi-selected:focus-visible:[--row-tint:var(--contrast-sidebar-row-hover)] not-data-selected:not-data-multi-selected:has-[:focus-visible]:[--row-tint:var(--contrast-sidebar-row-hover)] data-multi-selected:not-data-selected:[--row-tint:var(--contrast-sidebar-row-selected)] data-multi-selected:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] data-compact:py-1.5 data-quiet:[&_.provider-icon]:opacity-60 data-dimmed:opacity-70 data-dimmed:hover:opacity-100 data-highlighted:not-data-selected:[--row-tint:var(--contrast-sidebar-row-hover)] data-highlighted:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ring)_50%,transparent)] data-selected:[--row-tint:var(--contrast-sidebar-row-active)] data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
+        class="group/card block w-full min-w-0 cursor-pointer in-data-thread-over:inset-ring in-data-thread-over:inset-ring-primary/70 rounded-md border-0 bg-(--row-tint) px-2.5 py-2 text-left [--row-tint:transparent] not-data-selected:not-data-multi-selected:hover:[--row-tint:var(--contrast-sidebar-row-hover)] not-data-selected:not-data-multi-selected:focus-visible:[--row-tint:var(--contrast-sidebar-row-hover)] not-data-selected:not-data-multi-selected:has-[:focus-visible]:[--row-tint:var(--contrast-sidebar-row-hover)] data-multi-selected:not-data-selected:[--row-tint:var(--contrast-sidebar-row-selected)] data-multi-selected:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] data-compact:py-1.5 data-quiet:[&_.provider-icon]:opacity-60 data-dimmed:opacity-70 data-dimmed:hover:opacity-100 data-highlighted:not-data-selected:[--row-tint:var(--contrast-sidebar-row-hover)] data-highlighted:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ring)_50%,transparent)] data-selected:[--row-tint:var(--contrast-sidebar-row-active)] data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
         role="button"
         tabindex="0"
         data-tip=""
@@ -749,6 +790,14 @@ export function ThreadCard(props: {
               </>
             }
           >
+            <Show when={props.group?.Mixed}>
+              <span class="flex h-5 flex-none items-center">
+                <ProjectBadge
+                  project={environmentState().Replica.Shell.Projects[props.thread.projectId]}
+                  size={14}
+                />
+              </span>
+            </Show>
             {title()}
             {linkedItems()}
             {provider()}
@@ -889,8 +938,9 @@ export function ThreadCard(props: {
   );
 }
 
-function SnoozeSubmenu(props: {
+export function SnoozeSubmenu(props: {
   label: string;
+  disabled?: boolean;
   onSnooze: (until: string) => void;
   onCustom: () => void;
 }) {
@@ -920,7 +970,7 @@ function SnoozeSubmenu(props: {
   };
   return (
     <MenuSub>
-      <MenuSubTrigger>
+      <MenuSubTrigger disabled={props.disabled === true}>
         <Clock />
         {props.label}
       </MenuSubTrigger>
@@ -948,6 +998,7 @@ export function ThreadMenu(props: {
   onConfirm: (kind: IThreadConfirmation) => void;
   onCustomSnooze: () => void;
   onMove: () => void;
+  onGroup: () => void;
   onClose: () => void;
 }) {
   const environment = useProvider(Environment);
@@ -1032,6 +1083,7 @@ export function ThreadMenu(props: {
           </Show>
         </MenuItem>
       </Show>
+      <ThreadGroupItems threads={[props.thread]} onChoose={props.onGroup} />
       <MenuItem onClick={props.onRename}>
         <PenLine />
         Rename
@@ -1094,6 +1146,7 @@ export function BulkThreadMenu(props: {
   y: number;
   onConfirm: (kind: IThreadConfirmation, threads: IWireThreadShell[]) => void;
   onCustomSnooze: () => void;
+  onGroup: () => void;
   onDone: () => void;
   onClose: () => void;
 }) {
@@ -1162,6 +1215,7 @@ export function BulkThreadMenu(props: {
           onCustom={props.onCustomSnooze}
         />
       </Show>
+      <ThreadGroupItems threads={props.threads} onChoose={props.onGroup} onDone={props.onDone} />
       <MenuItem
         disabled={regeneratable().length === 0}
         onClick={() => {
@@ -1201,7 +1255,7 @@ export function BulkThreadMenu(props: {
 
 // Shown as ConfirmDialogHost.tsx in apps/web shows it.
 export function ThreadConfirmDialog(props: {
-  kind: IThreadConfirmation | "deleteSideChat";
+  kind: IThreadConfirmation | "deleteSideChat" | "unpinGroup";
   /** The thread's title, or how many threads a bulk action takes. */
   title: string | number;
   onConfirm: () => void;

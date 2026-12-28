@@ -1,4 +1,9 @@
+import {
+  adjacentGroupMembers,
+  placePinnedGroups,
+} from "@t3tools/client-runtime/state/thread-groups";
 import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
+import { sortPinnedThreadsByOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 
 import { type IInbox, isWorkingIn } from "./inbox";
 import type { IPreferences } from "./Infrastructure/preferences";
@@ -23,6 +28,7 @@ import {
   threadWorking,
   unhiddenThreads,
 } from "./Shell";
+import { type ISidebarGroups, sidebarGroups } from "./threadGroups";
 import { liveScope, scopeThreads } from "./threadSearch";
 
 /** Which of the sidebar's shelves are open on this page. Not kept across reloads. */
@@ -50,6 +56,8 @@ export interface ISidebarInput {
   Shelves: IShelves;
   /** The settled threads the shell left out, or null when it holds them all. */
   Older: IOlderSettled | null;
+  /** Thread groups are on, so each group's rows sit together under its heading. */
+  Grouped: boolean;
 }
 
 const sortable = (value: string | null | undefined) => {
@@ -148,6 +156,8 @@ export interface ISidebarLayout {
   Settled: ISettledShelf;
   /** Ordered project folders while grouped by project, else empty. */
   Folders: IProjectFolder[];
+  /** The thread groups' headings and rows, or null while thread groups are off. */
+  Groups: ISidebarGroups | null;
   /** Thread ids as the sidebar lists them, for next and previous thread. */
   Order: string[];
 }
@@ -219,7 +229,13 @@ function settledShelf(
   if (open !== undefined && !shown.includes(open)) shown.push(open);
   const count = settled.length + unloadedCount(older, scope.ProjectIds, visible);
   return {
-    Rows: shelves.SettledOpen ? shown : open === undefined ? [] : [open],
+    Rows: shelves.SettledOpen
+      ? input.Grouped
+        ? together(shown)
+        : shown
+      : open === undefined
+        ? []
+        : [open],
     Listed: listed.length,
     Count: count,
     Hidden: Math.max(0, count - shown.length),
@@ -227,6 +243,36 @@ function settledShelf(
     Frontier: frontier,
   };
 }
+
+/** The lists with each group's members together, which stay out of Working while they work. */
+function groupedSections(
+  sorted: ISidebarSections,
+  input: ISidebarInput,
+  visible: IWireThreadShell[],
+): ISidebarSections {
+  const { Inbox: inbox, Subagents: subagents } = input;
+  const pinned = [...sorted.Pinned];
+  const active = [...sorted.Active];
+  if (!input.Preferences.GroupByProject) placePinnedGroups(pinned, active);
+  const lone = active.filter((thread) => thread.group == null);
+  const split =
+    inbox === null || input.Preferences.GroupByProject
+      ? null
+      : workingSplit({ ...sorted, Active: lone }, inbox, subagents, visible);
+  const working = split?.Working ?? [];
+  const waiting = active.filter((thread) => !working.includes(thread));
+  return {
+    Pinned: together(sortPinnedThreadsByOrderKey(pinned)),
+    Active: together(split === null ? waiting : byReturn(waiting, inbox!, visible), true),
+    Working: working,
+    Snoozed: together(sorted.Snoozed, true),
+    Settled: sorted.Settled,
+  };
+}
+
+const together = (threads: IWireThreadShell[], groupsFirst = false): IWireThreadShell[] => [
+  ...adjacentGroupMembers(threads, groupsFirst),
+];
 
 export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
   const { Preferences: preferences, Shelves: shelves, SelectedId: selectedId } = input;
@@ -243,12 +289,14 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
     selectedId,
   );
   const sorted = sidebarSections(visible, input.Now, input.Subagents);
+  const grouped = input.Grouped ? groupedSections(sorted, input, visible) : null;
   // Grouped by project, pinned threads lead their own folder rather than a Pinned section.
   const sections = preferences.GroupByProject
-    ? { ...sorted, Pinned: [] }
-    : input.Inbox === null
-      ? sorted
-      : workingSplit(sorted, input.Inbox, input.Subagents, visible);
+    ? { ...sorted, Pinned: [], Snoozed: grouped?.Snoozed ?? sorted.Snoozed }
+    : (grouped ??
+      (input.Inbox === null
+        ? sorted
+        : workingSplit(sorted, input.Inbox, input.Subagents, visible)));
   const folders = preferences.GroupByProject
     ? orderFolders(
         projectFolders(
@@ -261,7 +309,7 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
         input.ProjectSort,
         preferences.ProjectOrder,
         visible,
-      )
+      ).map((folder) => (input.Grouped ? { ...folder, Threads: together(folder.Threads) } : folder))
     : [];
   // A closed folder or shelf still lists the open thread, so its row doesn't vanish on settling it.
   const onlySelected = (threads: IWireThreadShell[]) =>
@@ -273,6 +321,36 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
     visible,
     settledScope(Object.keys(input.Projects), hidden, scope),
   );
+  const groups = input.Grouped
+    ? sidebarGroups({
+        Places: [
+          { Key: "pinned", Section: "pinned", Threads: sections.Pinned },
+          ...(preferences.GroupByProject
+            ? folders
+                .filter((folder) => !closed.has(folder.ProjectId))
+                .map((folder) => ({
+                  Key: `folder:${folder.ProjectId}`,
+                  Section: null,
+                  Threads: folder.Threads,
+                }))
+            : [{ Key: "active", Section: "active" as const, Threads: sections.Active }]),
+          {
+            Key: "snoozed",
+            Section: "snoozed",
+            Threads: shelves.SnoozedOpen ? sections.Snoozed : [],
+          },
+          {
+            Key: "settled",
+            Section: "settled",
+            Threads: shelves.SettledOpen ? settled.Rows : [],
+          },
+        ],
+        Loaded: input.Threads,
+        Settled: sections.Settled,
+        Toggled: preferences.ToggledGroups,
+        SelectedId: selectedId,
+      })
+    : null;
   const order = [
     ...sections.Pinned,
     ...(preferences.GroupByProject
@@ -283,13 +361,16 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
     ...(shelves.WorkingOpen ? sections.Working : onlySelected(sections.Working)),
     ...(shelves.SnoozedOpen ? sections.Snoozed : onlySelected(sections.Snoozed)),
     ...settled.Rows,
-  ].map((thread) => thread.id);
+  ]
+    .map((thread) => thread.id)
+    .filter((id) => groups?.Rows[id]?.Hidden !== true);
   return {
     Scope: [...scope],
     Visible: visible,
     Sections: sections,
     Settled: settled,
     Folders: folders,
+    Groups: groups,
     Order: order,
   };
 }

@@ -122,6 +122,7 @@ export const inFlightOf = <S extends Entity>(
 export const storedPreferences: IPreferences = {
   GroupByProject: true,
   ClosedFolders: [],
+  ToggledGroups: [],
   ProjectOrder: [],
   HiddenProjects: [],
   ProjectScope: [],
@@ -394,6 +395,7 @@ export async function connect({
                 CreatedAt: held.CreatedAt ?? null,
                 Text: held.Text,
                 Files: stored.Files.get(threadId)?.length ?? 0,
+                ...(held.Group === undefined ? {} : { GroupId: held.Group.id }),
               },
             ],
       ),

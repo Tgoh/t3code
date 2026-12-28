@@ -1196,13 +1196,13 @@ const LABS: ISettingsSection[] = [
         Description:
           "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.",
         Control: switchControl,
-        Applied: false,
       }),
       clientRow("sidebarThreadGroupTint", {
         Id: "sidebarThreadGroupTint",
         Title: "Group color background",
         Description: "Tint a thread group and its threads with the group's icon color.",
         Control: switchControl,
+        Applied: true,
       }),
       clientRow("broadcastMode", {
         Id: "broadcastMode",

@@ -5,6 +5,7 @@ import type { IContextRecord } from "../contextRecords";
 import type { IDraftWorkspace } from "../draftWorkspace";
 import type { IFilePlace, IQuestionDraft } from "../questions";
 import type { IReplyRecord } from "../reply";
+import type { IThreadGroup } from "../threadGroups";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
@@ -21,6 +22,8 @@ export interface IStoredDraft {
   RuntimeMode: IWireRuntimeMode | null;
   /** Where a new thread will run. */
   Workspace?: Omit<IDraftWorkspace, "Head" | "FileMode" | "TracksGit" | "BaseRef">;
+  /** The thread group a new thread joins. */
+  Group?: IThreadGroup;
   QueuedEdits?: Record<string, IQueuedEdit>;
   UnansweredSend?: IHeldSend;
   /** Answers begun for open questions, by request and then question. */
@@ -85,6 +88,8 @@ export interface INewThreadDraft {
   Text: string;
   /** How many files it holds. */
   Files: number;
+  /** The thread group it joins once sent. */
+  GroupId?: string;
 }
 
 interface IStoredNewThreadsEffect extends Effect {
@@ -163,6 +168,7 @@ export const storedNewThreadsImpl = implementation(storedNewThreadsEffect, () =>
       CreatedAt: held.CreatedAt ?? null,
       Text: held.Text,
       Files: storedDraftFiles(threadId).length,
+      ...(held.Group === undefined ? {} : { GroupId: held.Group.id }),
     });
   }
   return found;
