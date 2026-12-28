@@ -16,13 +16,13 @@ import { displayText, fromItem } from "./userMessage";
 export const MINIMAP_MIN_MESSAGES = 2;
 
 const MESSAGE_SPACING = 8;
-const MIN_HEIGHT = 64;
+const MIN_HEIGHT_REM = 4;
 /** Room for the preview of the first and last message, which is centred on its mark. */
-const VERTICAL_ROOM = 236;
+const VERTICAL_ROOM_REM = 14.75;
 
-export function railHeight(messages: number, viewHeight: number): number {
+export function railHeight(messages: number, viewHeight: number, rem: number): number {
   const natural = Math.max(1, (messages - 1) * MESSAGE_SPACING);
-  return Math.min(natural, Math.max(MIN_HEIGHT, viewHeight - VERTICAL_ROOM));
+  return Math.min(natural, Math.max(MIN_HEIGHT_REM * rem, viewHeight - VERTICAL_ROOM_REM * rem));
 }
 
 // Marks are 2px tall; centres 4px apart or closer merge into one bar once layout rounds them.

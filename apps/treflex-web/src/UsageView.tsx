@@ -612,8 +612,8 @@ function UsageOverview(props: {
         </section>
       </Show>
       <section class="flex flex-col gap-3">
-        <div class="flex items-center justify-between">
-          <div class="flex min-w-0 items-center gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
             <h2 class={HEADING}>Breakdown</h2>
             <Button variant="ghost-muted" size="xs" onClick={() => setPricing({ Model: null })}>
               <SlidersHorizontal />

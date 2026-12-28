@@ -49,6 +49,7 @@ import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 import { Input } from "./ui/Input";
 import { Kbd } from "./ui/Kbd";
+import { rootFontSize } from "./ui/rootFontSize";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Spinner } from "./ui/Spinner";
@@ -977,8 +978,7 @@ function InboxList(props: {
   });
   const measure = () => {
     if (scroller.clientHeight === 0) return;
-    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-    setSize({ Height: scroller.clientHeight, Row: Number.isFinite(rem) ? rem * 2 : 32 });
+    setSize({ Height: scroller.clientHeight, Row: rootFontSize() * 2 });
     setTop(scroller.scrollTop);
   };
   const attach = cleanupRef((element: HTMLDivElement) => {

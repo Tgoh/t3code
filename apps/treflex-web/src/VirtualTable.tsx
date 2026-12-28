@@ -14,6 +14,7 @@ import { createPositionMemory, isSelectAllKey } from "./filePreview";
 import { PREVIEW_PAGE_ROWS } from "./largeText";
 import { rowTrack } from "./rowTrack";
 import { cleanupRef } from "./ui/cleanupRef";
+import { rootFontSize } from "./ui/rootFontSize";
 
 // Follows apps/web/src/components/files/VirtualTablePreview.tsx. One scroller moves both ways, with
 // a sticky header, where stock nests two. Past WIDE_COLUMNS a cell shows one line, so a row's height
@@ -73,8 +74,8 @@ export function VirtualTable(props: {
   let measure: HTMLTableElement | undefined;
   const table = untrack(() => props.header !== null);
   const headerRows = table ? 1 : 0;
+  const rem = rootFontSize();
   // One line's height: the same calc(1.75rem+1px) the header and rows below are given.
-  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const rowPx = 1.75 * rem + 1;
   const headerPx = headerRows * rowPx;
   const wide = () => table && props.columns > WIDE_COLUMNS;

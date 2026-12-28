@@ -16,8 +16,9 @@ import {
 } from "./stockDevices";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
+import { rootFontSize } from "./ui/rootFontSize";
 
-const CONTROLS_RAIL_WIDTH = 56;
+const CONTROLS_RAIL_WIDTH_REM = 3.5;
 const AX_POLL_MS = 2_000;
 const NOTE = "pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2";
 const NOTE_TEXT = "rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground";
@@ -74,7 +75,8 @@ export function DeviceStreamView(props: {
   const hasRail = "children" in props;
   /** The view, while it's in 3D. */
   const phone = () => (props.view?.phone() === true ? props.view : null);
-  const railWidth = () => (hasRail && phone() === null ? CONTROLS_RAIL_WIDTH : 0);
+  const railWidth = () =>
+    hasRail && phone() === null ? CONTROLS_RAIL_WIDTH_REM * rootFontSize() : 0;
   const [host, setHost] = createSignal({ Width: 0, Height: 0 });
   let screenHost: HTMLDivElement | undefined;
   let press: IPress | null = null;

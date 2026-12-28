@@ -13,9 +13,10 @@ import {
 
 describe("the rail", () => {
   it("grows with the messages until the view runs out", () => {
-    expect(railHeight(5, 800)).toBe(32);
-    expect(railHeight(500, 800)).toBe(564);
-    expect(railHeight(500, 200)).toBe(64);
+    expect(railHeight(5, 800, 16)).toBe(32);
+    expect(railHeight(500, 800, 16)).toBe(564);
+    expect(railHeight(500, 200, 16)).toBe(64);
+    expect(railHeight(500, 800, 20)).toBe(505);
   });
 
   it("shares marks once they no longer fit, keeping both ends", () => {
