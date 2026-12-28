@@ -348,6 +348,7 @@ import {
   unsent,
   visibleThreadId,
 } from "./checkout";
+import { limitStop } from "./limitRecovery";
 import {
   type IThreadError,
   shownThreadError,
@@ -2361,7 +2362,7 @@ export function* threadError(draft: IThreadSession): SelectorGenerator<IThreadEr
   const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
   if (open === undefined) return null;
   const error = threadRuntimeError(open);
-  if (blamesWorkspace(error)) return null;
+  if (blamesWorkspace(error) || (yield* limitStop(draft)) !== null) return null;
   return shownThreadError(error, draft.DismissedErrors);
 }
 
