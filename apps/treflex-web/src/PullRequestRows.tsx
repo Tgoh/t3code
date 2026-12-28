@@ -272,10 +272,10 @@ const LABEL_SLOTS = [
 /** One to three labels, by the row's width, and how many more there are. */
 const RowLabels = (props: { labels: ReadonlyArray<PullRequestLabel> }) => (
   <span class="flex min-w-0 items-center gap-1">
-    <For each={props.labels.slice(0, LABEL_SLOTS.length)}>
+    <For each={props.labels.slice(0, LABEL_SLOTS.length)} keyed={(label) => label.name}>
       {(label, index) => (
         <span class={LABEL_SLOTS[index()]!.Shown}>
-          <LabelChip label={label}>
+          <LabelChip label={label()} inRow>
             <Show when={props.labels.length > index() + 1}>
               <span class={`shrink-0 ${LABEL_SLOTS[index()]!.Rest}`}>
                 +{props.labels.length - index() - 1}
