@@ -630,6 +630,7 @@ export const runInTerminal = action(function* runInTerminal(
   draft: ITerminal,
   command: string,
   stopOnSettle: boolean,
+  keepInHistory = false,
 ): OpenGenerator<string | null> {
   const launch = yield* select(terminalLaunch, draft);
   if (launch === null) return "This thread's project isn't loaded yet.";
@@ -659,6 +660,7 @@ export const runInTerminal = action(function* runInTerminal(
         Command: command,
         NewShell: reused === null,
         StopOnSettle: stopOnSettle,
+        KeepInHistory: keepInHistory,
       }),
     ),
     ServerError,

@@ -17,9 +17,9 @@ vi.mock("./markdownLexer", async (importOriginal) => {
     ...actual,
     createMarkdownLexer: (...args: Parameters<typeof actual.createMarkdownLexer>) => {
       const lex = actual.createMarkdownLexer(...args);
-      return (text: string, streaming?: boolean) => {
+      return (...[text, ...more]: Parameters<typeof lex>) => {
         if (text.startsWith("bad")) throw new Error(`can't lex ${text}`);
-        return lex(text, streaming);
+        return lex(text, ...more);
       };
     },
   };
@@ -164,6 +164,38 @@ describe("Markdown", () => {
       ["checkbox", false, true, "P"],
     ]);
     expect(host.querySelectorAll("li.task-list-item")).toHaveLength(3);
+    dispose();
+  });
+
+  it("highlights code as it streams, keeping its finished lines, and once an unclosed fence ends", async () => {
+    const [text, setText] = createSignal("```ts\nconst a = 1;\nlet");
+    const [streaming, setStreaming] = createSignal(true);
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} streaming={streaming()} />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    const code = () => host.querySelector("code")!;
+    const line = () => code().querySelector("span span")?.closest("code > *");
+    await vi.waitFor(() => {
+      flush();
+      expect(line()).toBeTruthy();
+    }, 10_000);
+    const first = line();
+    setText("```ts\nconst a = 1;\nlet b = 2;\nb");
+    flush();
+    expect(host.querySelectorAll("pre")).toHaveLength(1);
+    expect(code().textContent).toBe("const a = 1;\nlet b = 2;\nb");
+    expect(line()).toBe(first);
+    setStreaming(false);
+    flush();
+    expect(line()).toBe(first);
     dispose();
   });
 

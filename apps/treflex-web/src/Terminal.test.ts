@@ -12,7 +12,7 @@ import { readRememberedTerminal } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
 import { surfaceId, terminalOf } from "./RightPanel";
-import { writeSetting } from "./Settings";
+import { openView, writeSetting } from "./Settings";
 import { runPanelShortcut } from "./shortcuts";
 import {
   activateShell,
@@ -28,6 +28,7 @@ import {
 import {
   closeSurfaces,
   openTerminalTab,
+  runReplyCommand,
   runScript,
   showSurface,
   toggleRightPanel,
@@ -593,6 +594,24 @@ describe("the terminal", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "other");
     await settled();
     expect(server.session().ScriptError).toBeUndefined();
+  });
+
+  it("a reply's command runs in the main thread's terminal, unless a page covers it", async () => {
+    const ran: Array<{ Command: string; KeepInHistory: boolean }> = [];
+    const server = await connect({
+      commands: {
+        runScript: (effect: { Command: string; KeepInHistory: boolean }) => void ran.push(effect),
+      },
+    });
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await withProject(server, null);
+    const run = () => server.runtime.dispatch(runReplyCommand, server.sessionId(), "ls");
+    expect(await run()).toBeNull();
+    expect(ran).toMatchObject([{ Command: "ls", KeepInHistory: true }]);
+    expect(panel(server).Open).toBe(true);
+    await server.runtime.dispatch(openView, server.envId(), { Kind: "settings" } as never);
+    expect(await run()).not.toBeNull();
+    expect(ran).toHaveLength(1);
   });
 
   it("a script takes an idle shell, another client's included, and opens a tab when none is free", async () => {

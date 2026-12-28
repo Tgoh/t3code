@@ -36,7 +36,9 @@ const PLAIN_LANGUAGES = new Set(["text", "txt", "plain", "plaintext"]);
 export const isPlainLanguage = (language: string): boolean =>
   PLAIN_LANGUAGES.has(language.toLowerCase());
 
-// A fence the stream hasn't closed yet still grows, so it isn't highlighted until it settles.
+const SHELL_LANGUAGE = /^(?:sh|bash|zsh|fish|shell|powershell|pwsh)$/;
+
+/** Whether the block's end was written, so no more of a streamed text can join it. */
 export function isSettled(token: Tokens.Code): boolean {
   if (token.codeBlockStyle === "indented") return true;
   const opening = /^[ \t]*(`{3,}|~{3,})/.exec(token.raw)?.[1];
@@ -95,6 +97,25 @@ export async function codeTokens(code: string, language: string, scheme: Scheme)
 export async function lineTokens(path: string, line: string, scheme: Scheme) {
   const { highlightLine } = await import("./codeHighlighter");
   return highlightLine(path, line, scheme);
+}
+
+export async function streamedHighlight(container: HTMLElement, language: string, scheme: Scheme) {
+  const { streamHighlight } = await import("./codeHighlighter");
+  return streamHighlight(container, language, scheme);
+}
+
+/** What the run button on a shell block runs, or null for a block that has none. */
+export function runnableCommand(token: Tokens.Code): string | null {
+  const command = token.text.trim();
+  // An invisible character could make the command differ from the one shown.
+  return SHELL_LANGUAGE.test(fenceOf(token.lang).Language) &&
+    token.codeBlockStyle !== "indented" &&
+    isSettled(token) &&
+    command !== "" &&
+    !command.endsWith("\\") &&
+    !/[\p{Cc}\p{Cf}]/u.test(token.text)
+    ? command
+    : null;
 }
 
 export async function highlight(code: string, language: string, scheme: Scheme): Promise<string> {

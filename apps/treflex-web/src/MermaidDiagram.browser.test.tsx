@@ -22,10 +22,11 @@ function mount(text: string, tree = featureTree({ Session: { CodeWrap: {}, Diagr
   host.style.width = "600px";
   document.body.append(host);
   const [shown, setShown] = createSignal(text);
+  const [streaming, setStreaming] = createSignal(true);
   const dispose = render(
     () => (
       <tree.Features>
-        <Markdown text={shown()} fromUser={false} id="item-1" />
+        <Markdown text={shown()} fromUser={false} id="item-1" streaming={streaming()} />
       </tree.Features>
     ),
     host,
@@ -35,8 +36,15 @@ function mount(text: string, tree = featureTree({ Session: { CodeWrap: {}, Diagr
   const svg = () => host.querySelector("svg.pele, .pele svg");
   const press = (label: string) =>
     host.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.click();
-  return { host, setShown, dispose, svg, press };
+  return { host, setShown, setStreaming, dispose, svg, press };
 }
+
+it("draws a diagram whose fence never closes once the reply ends", async () => {
+  const { host, setStreaming, svg } = mount("```mermaid\nflowchart LR\nA[Start] --> B[Finish]");
+  expect(host.querySelector("pre")?.textContent).toContain("A[Start] -->");
+  setStreaming(false);
+  await vi.waitFor(() => expect(svg()?.textContent).toContain("Finish"), LOADING);
+});
 
 it("draws a message's diagram once its fence closes, and leaves it alone as more text streams", async () => {
   const { host, setShown, svg } = mount("```mermaid\nflowchart LR\nA[Start] -->");

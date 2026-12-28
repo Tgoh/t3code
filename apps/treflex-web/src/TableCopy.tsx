@@ -5,6 +5,7 @@ import { useProvider, useSelect } from "treflex-solid";
 import { canCopyPng, copyHtml, copyPng, copyText } from "./clipboard";
 import Environment from "./Environment";
 import { Check, Copy } from "./icons";
+import { drawMath } from "./markdownMath";
 import { colorScheme } from "./Preferences";
 import { showSchemeImages } from "./sanitize";
 import { renderTablePng } from "./stockFiles";
@@ -200,6 +201,7 @@ export function RawHtml(props: {
         return;
       }
       container.innerHTML = markup;
+      drawMath(container);
       showSchemeImages(container, shownScheme);
       if (editsTasks)
         for (const input of container.querySelectorAll<HTMLInputElement>("input[data-task]")) {

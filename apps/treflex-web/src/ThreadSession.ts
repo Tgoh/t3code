@@ -331,7 +331,14 @@ import {
   openDetails,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, shownPlace, threadStarted, threadVisible, unsent } from "./checkout";
+import {
+  checkout,
+  shownPlace,
+  threadStarted,
+  threadVisible,
+  unsent,
+  visibleThreadId,
+} from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -4816,6 +4823,30 @@ export const runScript = action(function* runScript(
   if (refused !== null) draft.ScriptError = refused;
   else if (script.autoOpenPreview && script.previewUrl && (yield* select(hasBrowser, draft)))
     yield* openPage(draft, { Url: script.previewUrl }, "Could not open preview");
+});
+
+/**
+ * The thread whose terminal runs a command from this one's replies: the main one, which a side chat
+ * or subagent shares only when it works in the same checkout.
+ */
+export function* commandHost(draft: IThreadSession): SelectorGenerator<IThreadSession | null> {
+  const hostId = yield* visibleThreadId(draft);
+  if (hostId === null) return null;
+  const host = (yield* getData(draft, "Selection"))?.ThreadSessions[hostId];
+  if (host === undefined) return null;
+  const own = yield* checkout(draft);
+  return own !== null && own.Cwd === (yield* checkout(host))?.Cwd ? host : null;
+}
+
+/** Runs a command from a reply. Answers why it couldn't, or null. */
+export const runReplyCommand = action(function* runReplyCommand(
+  draft: IThreadSession,
+  command: string,
+): OpenGenerator<string | null> {
+  const host = yield* select(commandHost, draft);
+  if (host === null) return "This thread's terminal isn't open here.";
+  yield* restoreSize(host);
+  return yield* runInTerminal(host.Terminal, command, false, true);
 });
 
 export function* diffLoading(draft: IThreadSession): SelectorGenerator<boolean> {

@@ -2,12 +2,15 @@ import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import type { Token } from "marked";
 
 import { lexMarkdownFile } from "./markdownFootnotes";
+import type { IMathReader } from "./markdownMath";
 import { blockTasks } from "./markdownTokens";
 
 /** A task, by its block's place in the file and its own place among that block's tasks. */
 export interface IMarkdownTaskRef {
   Block: number;
   Task: number;
+  /** What read the formulas of the blocks it's counted in, since a formula can be a block. */
+  Math?: IMathReader | null;
 }
 
 const MARKER = /\[[ xX]\]/g;
@@ -24,7 +27,8 @@ export function withMarkdownTaskChecked(
   checked: boolean,
   mask: (text: string) => string,
 ): string | null {
-  const blocks = lexMarkdownFile(mask(text));
+  const read = (source: string) => lexMarkdownFile(mask(source), undefined, task.Math ?? null);
+  const blocks = read(text);
   const states = (held: Token[]) =>
     held.map((block) => blockTasks(block).map((item) => item.checked === true));
   const before = states(blocks);
@@ -41,8 +45,7 @@ export function withMarkdownTaskChecked(
   const earlierTasks = inNotes ? 0 : before.slice(0, task.Block).flat().length + task.Task;
   for (const marker of [...text.matchAll(MARKER)].slice(earlierTasks)) {
     const next = setMarkdownTaskChecked(text, marker.index, checked);
-    if (next !== text && JSON.stringify(states(lexMarkdownFile(mask(next)))) === wanted)
-      return next;
+    if (next !== text && JSON.stringify(states(read(next))) === wanted) return next;
   }
   return null;
 }
