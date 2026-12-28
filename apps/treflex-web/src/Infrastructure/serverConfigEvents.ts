@@ -11,6 +11,7 @@ export const SERVER_CONFIG_OPT_INS = {
   sparseSettings: true,
   usageLimitSources: true,
   hostPressure: true,
+  environmentThemes: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
 } as const;

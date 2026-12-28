@@ -65,6 +65,8 @@ export {
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "../../web/src/lib/selectionActions";
+export { CONTEXT_CHIP_ACCENTS } from "../../web/src/lib/contextChipAccents";
+export { applyThemeCss, readAppliedThemeCss } from "../../web/src/themeCss";
 export { formatThreadFindCount } from "../../web/src/components/chat/threadFind";
 export {
   EMPTY_FIND_SEARCH,

@@ -1,0 +1,144 @@
+import type { ThemeDefinition } from "@t3tools/shared/themePalettes";
+import { defineEffect, type Effect, implementation } from "treflex";
+
+import {
+  type IBootTheme,
+  type IThemeChoice,
+  type IThemes,
+  savedThemes,
+  storedChoice,
+  storedHalves,
+} from "../themes";
+
+interface IStoredThemesEffect extends Effect {
+  $Type: "storedThemes";
+}
+
+interface IStoredLibraryEffect extends Effect {
+  $Type: "storedLibrary";
+}
+
+interface IStoreThemeChoiceEffect extends Effect {
+  $Type: "storeThemeChoice";
+  Choice: IThemeChoice;
+}
+
+interface IStoreLibraryEffect extends Effect {
+  $Type: "storeLibrary";
+  Stored: readonly unknown[];
+}
+
+interface IStorePublishedThemesEffect extends Effect {
+  $Type: "storePublishedThemes";
+  Themes: readonly ThemeDefinition[];
+}
+
+export const storedThemesEffect = defineEffect<IStoredThemesEffect, IThemes>("storedThemes", {
+  settles: "sync",
+});
+/** The saved library as it is now, entries this client can't draw included; null if unreadable. */
+export const storedLibraryEffect = defineEffect<IStoredLibraryEffect, readonly unknown[] | null>(
+  "storedLibrary",
+  { settles: "sync" },
+);
+/** Whether the choice was saved. */
+export const storeThemeChoiceEffect = defineEffect<IStoreThemeChoiceEffect, boolean>(
+  "storeThemeChoice",
+  { settles: "sync" },
+);
+/** Whether the library was saved. */
+export const storeLibraryEffect = defineEffect<IStoreLibraryEffect, boolean>("storeLibrary", {
+  settles: "sync",
+});
+export const storePublishedThemesEffect = defineEffect<IStorePublishedThemesEffect, void>(
+  "storePublishedThemes",
+);
+
+// These must match stock's in apps/web/src/themePalette.ts and useTheme.ts, except the last.
+const CHOICE_KEY = "t3code:theme";
+const HALVES_KEY = "t3code:theme-halves:v1";
+const LIBRARY_KEY = "t3code:themes:v1";
+const PUBLISHED_KEY = "t3code:environment-themes:v1";
+/** index.html's boot script reads this one. */
+export const BOOT_THEME_KEY = "treflex-web:boot-theme";
+
+/** Whether a `storage` event's key, null when all were cleared, holds part of the themes. */
+export const isThemeKey = (key: string | null): boolean =>
+  key === null || key === CHOICE_KEY || key === HALVES_KEY || key === LIBRARY_KEY;
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function parsed(held: string | null): unknown {
+  try {
+    return JSON.parse(held ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+function put(key: string, value: string | null) {
+  if (value === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, value);
+}
+
+function saved(write: () => void): boolean {
+  try {
+    write();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readLibrary(): readonly unknown[] | null {
+  let held: string | null;
+  try {
+    held = localStorage.getItem(LIBRARY_KEY);
+  } catch {
+    return null;
+  }
+  if (!held) return [];
+  const library = parsed(held);
+  return Array.isArray(library) ? library : null;
+}
+
+export function readThemes(): IThemes {
+  const published = parsed(read(PUBLISHED_KEY));
+  return {
+    Chosen: storedChoice(read(CHOICE_KEY)),
+    Halves: storedHalves(parsed(read(HALVES_KEY))),
+    Saved: savedThemes(readLibrary()),
+    Published: savedThemes(Array.isArray(published) ? published : []),
+  };
+}
+
+export function writeThemeChoice({ Chosen, Halves }: IThemeChoice): boolean {
+  const before = read(HALVES_KEY);
+  const mixed = Halves.light !== undefined || Halves.dark !== undefined;
+  if (!saved(() => put(HALVES_KEY, mixed ? JSON.stringify(Halves) : null))) return false;
+  if (saved(() => put(CHOICE_KEY, Chosen ?? "system"))) return true;
+  saved(() => put(HALVES_KEY, before));
+  return false;
+}
+
+export function writeBootTheme(theme: IBootTheme | null) {
+  saved(() => put(BOOT_THEME_KEY, theme && JSON.stringify(theme)));
+}
+
+export const storedThemesImpl = implementation(storedThemesEffect, readThemes);
+export const storedLibraryImpl = implementation(storedLibraryEffect, readLibrary);
+export const storeThemeChoiceImpl = implementation(storeThemeChoiceEffect, (effect) =>
+  writeThemeChoice(effect.Choice),
+);
+export const storeLibraryImpl = implementation(storeLibraryEffect, (effect) =>
+  saved(() => put(LIBRARY_KEY, JSON.stringify(effect.Stored))),
+);
+export const storePublishedThemesImpl = implementation(storePublishedThemesEffect, (effect) => {
+  saved(() => put(PUBLISHED_KEY, JSON.stringify(effect.Themes)));
+});

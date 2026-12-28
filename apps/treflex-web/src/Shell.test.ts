@@ -1458,7 +1458,11 @@ describe("the sidebar", () => {
   it("applies the color scheme from the mode and the system, and passes it to an open terminal", async () => {
     const server = await connect();
     const appearance = (SystemDark: boolean, Mode: IAppearanceMode | null = null) =>
-      fireResource(server.runtime, server.envId(), "Device/Appearance", { SystemDark, Mode });
+      fireResource(server.runtime, server.envId(), "Device/Appearance", {
+        SystemDark,
+        Mode,
+        Themes: null,
+      });
     const scheme = () => server.runtime.select(colorScheme, server.environment());
     await appearance(true);
     await settled();

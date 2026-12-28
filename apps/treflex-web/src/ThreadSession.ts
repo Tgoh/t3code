@@ -188,6 +188,7 @@ import {
   rememberModelEffect,
 } from "./Infrastructure/modelMemory";
 import type { IAppearanceMode } from "./colorScheme";
+import type { IThemes } from "./themes";
 import {
   anySupportedModes,
   compatibleRuntimeMode,
@@ -451,6 +452,7 @@ export interface ISelection extends Entity<ISelection> {
     SeparateFonts: boolean | null;
   };
   SystemDark: boolean;
+  Themes: IThemes;
   /** The diff panel's whitespace button, once used, for every thread; null follows the setting. */
   IgnoreWhitespace: boolean | null;
   ClientSettings: {

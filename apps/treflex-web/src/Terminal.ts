@@ -33,7 +33,8 @@ import { createProvider } from "treflex-solid";
 
 import { checkout, type IThreadPart } from "./checkout";
 import { terminalFont } from "./appearanceVariables";
-import { type IColorScheme, resolveScheme } from "./colorScheme";
+import type { IColorScheme } from "./colorScheme";
+import { appliedTheme } from "./themes";
 import type { IEnvironment } from "./Environment";
 import { closeTerminalEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
@@ -160,7 +161,8 @@ function* terminalLook(draft: IThreadPart): SelectorGenerator<ITerminalLook> {
     Scheme:
       selection === undefined
         ? "light"
-        : resolveScheme(selection.Preferences.AppearanceMode, selection.SystemDark),
+        : appliedTheme(selection.Themes, selection.Preferences.AppearanceMode, selection.SystemDark)
+            .Scheme,
     Font: terminalFont(selection?.Preferences.SeparateFonts ?? null, settings),
   };
 }

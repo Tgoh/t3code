@@ -156,7 +156,7 @@ const SIDEBAR_COLUMN =
 // sheet's surface; the column's surface resolves inside them. `--row-surface` hands whichever it is
 // to ThreadCard.tsx.
 const SIDEBAR_COLUMN_SURFACE =
-  "[--row-surface:var(--sidebar)] flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-[256px_256px] pl-[env(safe-area-inset-left)] pb-safe";
+  "[--row-surface:var(--sidebar)] flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-(--surface-grain-size) pl-[env(safe-area-inset-left)] pb-safe";
 // The sheet stays mounted while closed, held at its exit style and hidden once the exit ends, so
 // its shortcuts keep working.
 const SIDEBAR_SHEET = `${sheetPopupVariants({ side: "left", surface: "sidebar" })} [--row-surface:var(--sidebar)] pl-[env(safe-area-inset-left)] pb-safe data-ending-style:pointer-events-none data-closed:invisible`;

@@ -97,6 +97,8 @@ import {
   storedPreferencesEffect,
   storeEditorEffect,
 } from "./Infrastructure/preferences";
+import { storedThemesEffect } from "./Infrastructure/themeStorage";
+import { followPublishedThemes } from "./ThemeLibrary";
 import { SETTLED_PAGE } from "./olderSettled";
 import {
   closeFilteredNotifications,
@@ -381,6 +383,7 @@ export function* newEnvironment(
       SettledFailed: false,
     },
     SystemDark: false,
+    Themes: yield* storedThemesEffect(),
     IgnoreWhitespace: null,
     ViewportDebug: false,
     Editor: yield* storedEditorEffect(),
@@ -2127,6 +2130,8 @@ export const Config = action(function* Config(
     if (!guided && guides()) yield* followGuides(draft);
     yield* followUsageScan(draft);
     const item = message.Item;
+    if (item.type === "snapshot" || item.type === "environmentThemesUpdated")
+      yield* followPublishedThemes(draft);
     yield* followWorkflows(draft);
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);

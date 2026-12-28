@@ -50,6 +50,7 @@ import type { IOpenThread } from "../OpenThread";
 import type { IProjectFaviconTarget } from "../projectIcon";
 import { getDefaultRoot, type IRoot, load, repairRestore } from "../Root";
 import type { ITerminalFont } from "../terminalFont";
+import { type IAppliedTheme, type IThemes, NO_THEMES, savedThemes } from "../themes";
 import { closeSurfaces, type IThreadSession } from "../ThreadSession";
 import type { INotificationMode } from "../threadNotifications";
 import { REPLICA_WRITERS, tapReplicaWriters, THREAD_ID } from "./threadFixture";
@@ -199,6 +200,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/terminalFocus")
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/textGenerators")
+  | typeof import("../Infrastructure/themeStorage")
   | typeof import("../Infrastructure/threadCopy")
   | typeof import("../Infrastructure/threadWorkspace")
   | typeof import("../Infrastructure/toasts")
@@ -287,6 +289,13 @@ export async function connect({
     Editor: null as string | null,
     Now: 0,
     Applied: [] as IColorScheme[],
+    /** The theme painted last. */
+    Painted: null as IAppliedTheme | null,
+    Themes: copy(NO_THEMES) as Pick<IThemes, "Chosen" | "Halves" | "Published">,
+    /** The saved theme library, or null when the browser's can't be read. */
+    Library: [] as readonly unknown[] | null,
+    /** Whether the browser still takes what's stored. */
+    Stores: true,
     Schemes: [] as IColorScheme[],
     Fonts: [] as ITerminalFont[],
     ShellFocuses: 0,
@@ -428,6 +437,19 @@ export async function connect({
     storePreferences: (effect) => {
       device.Preferences = { ...device.Preferences, ...copy(effect.Patch) };
     },
+    storedThemes: () => copy({ ...device.Themes, Saved: savedThemes(device.Library) }),
+    storedLibrary: () => copy(device.Library),
+    storeThemeChoice: (effect) => {
+      if (device.Stores) device.Themes = { ...device.Themes, ...copy(effect.Choice) };
+      return device.Stores;
+    },
+    storeLibrary: (effect) => {
+      if (device.Stores) device.Library = copy(effect.Stored);
+      return device.Stores;
+    },
+    storePublishedThemes: (effect) => {
+      device.Themes.Published = copy(effect.Themes);
+    },
     storedEditor: () => device.Editor,
     storeEditor: (effect) => {
       device.Editor = effect.Editor;
@@ -467,7 +489,10 @@ export async function connect({
           },
         },
         "Device/Appearance": {
-          apply: (_ctx: unknown, scheme: IColorScheme) => void device.Applied.push(scheme),
+          apply: (_ctx: unknown, theme: IAppliedTheme) => {
+            device.Applied.push(theme.Scheme);
+            device.Painted = copy(theme);
+          },
         },
         "Project/Favicons": {
           request: (_ctx: unknown, target: IProjectFaviconTarget) =>

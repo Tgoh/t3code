@@ -14,7 +14,8 @@ import {
   action,
 } from "treflex";
 
-import { type IAppearanceMode, type IColorScheme, resolveScheme } from "./colorScheme";
+import type { IAppearanceMode, IColorScheme } from "./colorScheme";
+import { appliedTheme, bootTheme, type IAppliedTheme } from "./themes";
 import { activeProjects, type IEnvironment } from "./Environment";
 import { minute } from "./Infrastructure/clock";
 import { olderSettledEffect } from "./Infrastructure/commandEffects";
@@ -196,14 +197,24 @@ export const setSeparateFonts = action(function* setSeparateFonts(
   yield* applyTerminalLook(draft);
 });
 
-const applyColorScheme = action(function* applyColorScheme(draft: IEnvironment): ActionGenerator {
-  const scheme = yield* select(colorScheme, draft);
-  yield* resource(draft, "Device/Appearance").apply(scheme);
+export const applyColorScheme = action(function* applyColorScheme(
+  draft: IEnvironment,
+): ActionGenerator {
+  yield* resource(draft, "Device/Appearance").apply(
+    yield* select(paintedTheme, draft),
+    bootTheme(draft.Local.Themes),
+  );
   yield* applyTerminalLook(draft);
 });
 
+/** The theme the page is painted in, and the scheme it's painted for. */
+export function* paintedTheme(draft: IEnvironment): SelectorGenerator<IAppliedTheme> {
+  const { Themes, Preferences, SystemDark } = draft.Local;
+  return appliedTheme(Themes, Preferences.AppearanceMode, SystemDark);
+}
+
 export function* colorScheme(draft: IEnvironment): SelectorGenerator<IColorScheme> {
-  return resolveScheme(draft.Local.Preferences.AppearanceMode, draft.Local.SystemDark);
+  return (yield* paintedTheme(draft)).Scheme;
 }
 
 export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarLayout> {
@@ -245,6 +256,7 @@ export const Appearance = action(function* Appearance(
   if (isEnded(message)) return;
   draft.Local.SystemDark = message.SystemDark;
   if (message.Mode !== null) draft.Local.Preferences.AppearanceMode = message.Mode;
+  if (message.Themes !== null) Object.assign(draft.Local.Themes, message.Themes);
   yield* handOff(applyColorScheme(draft));
 });
 

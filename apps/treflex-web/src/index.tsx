@@ -184,7 +184,7 @@ import { threadStream } from "./Infrastructure/threadStream";
 import { moveThreadImpl } from "./Infrastructure/threadWorkspaceImpl";
 import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
-import { appearance } from "./Infrastructure/appearance";
+import { appearance, paintTheme } from "./Infrastructure/appearance";
 import {
   deviceActivity,
   environmentConnected,
@@ -198,7 +198,16 @@ import {
   storeEditorImpl,
   storePreferencesImpl,
 } from "./Infrastructure/preferences";
-import { resolveScheme, SYSTEM_DARK_QUERY } from "./colorScheme";
+import {
+  readThemes,
+  storedLibraryImpl,
+  storedThemesImpl,
+  storeLibraryImpl,
+  storePublishedThemesImpl,
+  storeThemeChoiceImpl,
+} from "./Infrastructure/themeStorage";
+import { SYSTEM_DARK_QUERY } from "./colorScheme";
+import { appliedTheme } from "./themes";
 import { getDefaultRoot, type IRoot, load } from "./Root";
 import { raiseCaughtError, ViewCrash } from "./ViewCrash";
 
@@ -412,6 +421,11 @@ runtime.registerImplementation(holdUsageImpl);
 runtime.registerImplementation(refreshUsageRatesImpl);
 runtime.registerImplementation(storedPreferencesImpl);
 runtime.registerImplementation(storePreferencesImpl);
+runtime.registerImplementation(storedThemesImpl);
+runtime.registerImplementation(storedLibraryImpl);
+runtime.registerImplementation(storeThemeChoiceImpl);
+runtime.registerImplementation(storeLibraryImpl);
+runtime.registerImplementation(storePublishedThemesImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);
@@ -425,9 +439,8 @@ runtime.registerImplementation(reportActivityImpl);
 runtime.registerResourceType("shellStream", shellStream, { endOnActionFailure: true });
 runtime.registerResourceType("threadStream", threadStream, { endOnActionFailure: true });
 // The Environment applies the scheme once it connects; this paints the loading screen in it.
-document.documentElement.dataset.theme = resolveScheme(
-  storedAppearanceMode(),
-  matchMedia(SYSTEM_DARK_QUERY).matches,
+paintTheme(
+  appliedTheme(readThemes(), storedAppearanceMode(), matchMedia(SYSTEM_DARK_QUERY).matches),
 );
 void runtime.dispatch(load, runtime.state);
 openExternalLinksInSafari();
