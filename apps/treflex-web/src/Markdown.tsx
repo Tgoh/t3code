@@ -1922,7 +1922,7 @@ export function Markdown(props: {
     openHtmlThreadLink(event);
     openFragment(event);
     const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
-    if (href != null) openPullRequestLink(event, href);
+    if (href != null && !threadless) openPullRequestLink(event, href);
   };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>
