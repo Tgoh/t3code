@@ -76,6 +76,7 @@ import {
   rewindImpl,
   searchContentsImpl,
   searchEntriesImpl,
+  searchThreadImpl,
   searchThreadsImpl,
   olderSettledImpl,
   threadFamilyImpl,
@@ -252,6 +253,7 @@ runtime.registerImplementation(searchContentsImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(modeLimitsImpl);
+runtime.registerImplementation(searchThreadImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(olderSettledImpl);
 runtime.registerImplementation(threadFamilyImpl);

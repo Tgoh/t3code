@@ -412,3 +412,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a touch browser can take the drag as its own pan and cancel the pointer, so the device would get only the start of a swipe.
 - **Status:** read in the code, not reproduced; it needs a phone and a running device.
 - **Treflex:** not affected; the picture has `touch-none`.
+
+## Find in thread: only the current match is coloured
+
+- **Where:** `makeThreadFindHighlightPainter` in `apps/web/src/components/chat/threadFindHighlights.ts`, and the `t3-thread-find` rules in `apps/web/src/index.css`.
+- **What goes wrong:** the other matches on screen are registered to be coloured, and stock has a colour for them, but they look like plain text.
+- **Status:** seen on 2026-12-28 in headless Chromium, light and dark, at 1280 and 390 px. The cause wasn't found, and it wasn't tried in another browser.
+- **Treflex:** not affected; every match is coloured.

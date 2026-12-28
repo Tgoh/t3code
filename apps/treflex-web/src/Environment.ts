@@ -204,6 +204,7 @@ import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
+import { dropFind } from "./threadFind";
 import type { IThreadGroup } from "./threadGroups";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
@@ -1092,7 +1093,15 @@ function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
   yield* placeThread(draft, threadId);
 }
 
+/** Find closes with the thread it's in; its timer stops itself. */
+function* leaveFind(draft: IEnvironment): ActionGenerator {
+  const threadId = draft.Local.SelectedThreadId ?? "";
+  const session = draft.Local.ThreadSessions[threadId];
+  if (session?.Find !== undefined) yield* dropFind(session, draft.Replica.OpenThreads[threadId]);
+}
+
 function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
+  if (draft.Local.SelectedThreadId !== threadId) yield* leaveFind(draft);
   draft.Local.SelectedThreadId = threadId;
   draft.Local.Drafts.Opened = newThreadDraft(draft.Local.ThreadSessions[threadId]);
   yield* handOff(followInbox(draft.Replica.Shell));
@@ -1103,6 +1112,7 @@ function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
 /** Closes a thread if it's the open one, with none in its place. */
 export function* leaveThread(draft: IEnvironment, threadId: string): ActionGenerator {
   if (draft.Local.SelectedThreadId !== threadId) return;
+  yield* leaveFind(draft);
   draft.Local.SelectedThreadId = null;
   yield* handOff(followInbox(draft.Replica.Shell));
   yield* syncAddress(draft, false);

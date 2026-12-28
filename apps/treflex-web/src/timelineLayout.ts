@@ -85,6 +85,9 @@ export interface IAttempt {
   CompletedAt: string | null;
 }
 
+/** The key of a superseded attempt's fold in `ExpandedRows`. */
+export const attemptKey = (attemptId: string) => `attempt:${attemptId}`;
+
 export type IAttemptsByRoot = ReadonlyMap<string, IAttempt & { RunId: string }>;
 
 export function attemptsByRoot(open: Pick<IOpenThread, "Attempts">): IAttemptsByRoot {
@@ -796,7 +799,7 @@ function attemptFolds(
   const folds = new Map<string, IAttemptFold>();
   for (const [attemptId, held] of byAttempt) {
     folds.set(held[0]!.Id, {
-      Key: `attempt:${attemptId}`,
+      Key: attemptKey(attemptId),
       Hidden: new Set(held.map((entry) => entry.Id)),
     });
   }

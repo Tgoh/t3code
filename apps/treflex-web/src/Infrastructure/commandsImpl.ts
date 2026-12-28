@@ -111,6 +111,7 @@ import {
   threadFamilyEffect,
   searchContentsEffect,
   searchEntriesEffect,
+  searchThreadEffect,
   searchThreadsEffect,
   cloneControlEffect,
   closeTerminalEffect,
@@ -876,6 +877,35 @@ export const searchThreadsImpl = implementation(searchThreadsEffect, async (inpu
       result.threads === undefined || result.snapshotSequence === undefined
         ? null
         : olderRows({ snapshotSequence: result.snapshotSequence, threads: result.threads }),
+  };
+});
+
+export const searchThreadImpl = implementation(searchThreadEffect, async (input, action) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    request(ORCHESTRATION_V2_WS_METHODS.searchThread, {
+      threadId: ThreadId.make(input.ThreadId),
+      query: input.Query,
+      theme: input.Theme,
+      ...(input.Start === null
+        ? {}
+        : { start: { entryId: input.Start.EntryId, occurrence: input.Start.Occurrence } }),
+      ...(input.Offset === 0 ? {} : { offset: input.Offset }),
+    }),
+    action?.signal,
+  );
+  return {
+    Total: result.totalMatches,
+    Index: result.activeIndex,
+    Match:
+      result.match === null
+        ? null
+        : { EntryId: result.match.entryId, Occurrence: result.match.occurrence },
+    Entries: (result.navigation ?? []).map((entry) => ({
+      EntryId: entry.entryId,
+      First: entry.startIndex,
+      Count: entry.count,
+    })),
   };
 });
 

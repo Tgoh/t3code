@@ -1038,7 +1038,8 @@ body {
 /* A bare ::highlight rule makes every element compute a highlight style each time it restyles, so
    these sit under a marker that's set only while a search paints. */
 [data-file-find-highlights]::highlight(t3-file-find),
-[data-file-find-highlights] ::highlight(t3-file-find) {
+[data-file-find-highlights] ::highlight(t3-file-find),
+[data-thread-find-highlights] ::highlight(t3-thread-find) {
   color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
   background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
 }
@@ -1046,13 +1047,15 @@ body {
 /* Spelled out because `@variant dark` puts its `:is()` after the pseudo-element, where it matches
    nothing. */
 [data-theme="dark"] [data-file-find-highlights]::highlight(t3-file-find),
-[data-theme="dark"] [data-file-find-highlights] ::highlight(t3-file-find) {
+[data-theme="dark"] [data-file-find-highlights] ::highlight(t3-file-find),
+[data-theme="dark"] [data-thread-find-highlights] ::highlight(t3-thread-find) {
   color: var(--app-theme-search-match-foreground, oklch(0.970151 0 0));
   background-color: var(--app-theme-search-match-background, oklch(0.55 0.1 85));
 }
 
 [data-file-find-highlights]::highlight(t3-file-find-active),
-[data-file-find-highlights] ::highlight(t3-file-find-active) {
+[data-file-find-highlights] ::highlight(t3-file-find-active),
+[data-thread-find-highlights] ::highlight(t3-thread-find-active) {
   color: var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423));
   background-color: var(
     --app-theme-search-match-active-background,
