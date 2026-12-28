@@ -257,6 +257,23 @@ export const holdOlderRows = action(function* holdOlderRows(
   return true;
 });
 
+/** The shell's threads, then those of `read` it left out, idle subagents included. */
+export function* threadsWithRead(
+  draft: IShell,
+  read: IOlderRows | null,
+): SelectorGenerator<IWireThreadShell[]> {
+  const held = Object.values(draft.Threads);
+  if (read === null) return held;
+  const { At } = yield* removalsOf(draft);
+  return [
+    ...held,
+    ...read.Threads.filter(
+      (thread) =>
+        draft.Threads[thread.id] === undefined && (At[thread.id] ?? -1) <= read.SnapshotSequence,
+    ),
+  ];
+}
+
 // The read can beat the stream item that changed the thread, which then looks like no change to
 // `followItem`, so the counts are read again here.
 /** Holds the rows read for the open thread. False when a newer snapshot outdated them. */
@@ -664,7 +681,7 @@ function requestOf(thread: IWireThreadShell): ISubagentRequest | null {
 const NO_SUBAGENT_REQUESTS: Record<string, ISubagentRequest> = Object.freeze({});
 
 // Follows subagentRequest in packages/client-runtime/src/state/threadShell.ts.
-function childRequest(thread: IWireThreadShell): ISubagentRequest | null {
+export function childRequest(thread: IWireThreadShell): ISubagentRequest | null {
   if (
     (thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom == null) ||
     isProviderNativeSubagentThread(thread)

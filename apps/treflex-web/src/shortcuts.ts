@@ -24,6 +24,7 @@ export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
 export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
 /** Its detail is a `preview.` command for the browser tab on screen. */
 export const BROWSER_COMMAND_EVENT = "treflex:browser-command";
+export const LINK_PULL_REQUEST_EVENT = "treflex:link-pull-request";
 
 /** Asks the tab strip, terminal or browser tab on screen, which alone knows its menu, selection, dialog or page, and says whether it did. */
 const askScreen = (event: string, detail?: string): boolean =>

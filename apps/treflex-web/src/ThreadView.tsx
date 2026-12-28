@@ -1,4 +1,5 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   useDispatch,
   useInFlight,
@@ -37,6 +38,9 @@ import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
+import { openPullRequests, threadPullRequests } from "./LinkedPullRequests";
+import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
+import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
 import { useNavigation } from "./navigation";
 import OpenThread, {
   timelineItem,
@@ -58,7 +62,10 @@ import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
+import { BackgroundWork } from "./BackgroundWorkLines";
 import { SidePaneHeader } from "./SidePaneHeader";
+import { subagentsTab } from "./subagentsOverview";
+import { SubagentsPanel } from "./SubagentsPanel";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { closeTerminal, openTerminal } from "./Terminal";
@@ -71,6 +78,7 @@ import ThreadSession, {
   hideRightPanel,
   openBrowserTab,
   openDiff,
+  openSubagents,
   openTerminalTab,
   panels,
   projectId,
@@ -852,6 +860,7 @@ const ThreadConversationBody = (
               <For each={threadPendingApprovalIds()}>
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
+              <BackgroundWork />
             </div>
             <Show when={threadThreadLoadError()}>
               {(error) => (
@@ -981,6 +990,7 @@ const ThreadBodyBody = () => {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionPanels = useSelect(panels, session);
+  const sessionSubagentsTab = useSelect(subagentsTab, session);
   const sessionProjectName = useSelect(projectName, session);
   const sessionProjectId = useSelect(projectId, session);
   const filesRoot = useSelect(searchRoot, session);
@@ -1027,12 +1037,15 @@ const ThreadBodyBody = () => {
   const stage = createDetailsStage();
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
+  const linked = useSelect(threadPullRequests, session);
   const launcher = () =>
     surfaceActions({
       BrowserAvailable: sessionPanels().Browser,
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Diff,
+      PullRequestsLinked: visibleThreadPullRequests(linked()).length > 0,
+      SubagentsAvailable: sessionSubagentsTab().Available,
       SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
@@ -1047,6 +1060,10 @@ const ThreadBodyBody = () => {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
+    } else if (kind === "pullRequests") {
+      void dispatch(openPullRequests, session);
+    } else if (kind === "subagents") {
+      void dispatch(openSubagents, session);
     } else if (kind === "sideChat") {
       void dispatch(startSideChat, environment);
     }
@@ -1171,10 +1188,16 @@ const ThreadBodyBody = () => {
                 </Loading>
               )}
             </Match>
+            <Match when={front("pullRequests")}>
+              <LinkedPullRequestsPanel />
+            </Match>
             <Match when={front("terminal")?.Panel} keyed>
               {(panel) => (
                 <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
               )}
+            </Match>
+            <Match when={front("subagents")}>
+              <SubagentsPanel />
             </Match>
             <Match when={side()} keyed>
               {(held) => (
@@ -1189,6 +1212,7 @@ const ThreadBodyBody = () => {
           </Switch>
         </aside>
       </Show>
+      <LinkPullRequestDialogHost />
     </div>
   );
 };

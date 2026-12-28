@@ -11,6 +11,7 @@ import { Bot, ChevronDown, ChevronRight, ChevronUp } from "./icons";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import type { ILineageAgent } from "./lineage";
 import OpenThread, { timelineItem } from "./OpenThread";
+import type { ISubagentRequest } from "./Shell";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import { type ISubagentHoverCard, SubagentHoverCard } from "./SubagentHoverCard";
 import {
@@ -46,7 +47,7 @@ const STATUS_VISUALS: Record<IStatus, { Dot: string; Label: string }> = {
   interrupted: { Dot: "bg-muted-foreground/60", Label: "Stopped" },
 };
 
-function SubagentAvatar(props: {
+export function SubagentAvatar(props: {
   driver: string | undefined;
   instanceId: string | undefined;
   status?: IStatus | undefined;
@@ -84,13 +85,27 @@ interface ICardProps {
   childThreadId: string | null;
   /** A notification's outcome, which the card shows in place of the task's live status. */
   event?: ISubagentEvent | undefined;
+  /** One short line, for a list of what runs in the background. */
+  compact?: { Title: string; Request: ISubagentRequest | null } | undefined;
 }
 
-const CARD =
-  "group/subagent flex w-full min-w-0 items-center gap-2.5 rounded-md border-0 bg-transparent px-2 py-1.5 text-left";
+const CARD_BASE =
+  "group/subagent flex w-full min-w-0 items-center rounded-md border-0 bg-transparent text-left";
+const CARD = `${CARD_BASE} gap-2.5 px-2 py-1.5`;
+export const COMPACT_CARD = `${CARD_BASE} h-5.5 gap-1.5 px-1.5 text-xs text-muted-foreground pointer-coarse:h-8`;
+export const COMPACT_TITLE =
+  "min-w-0 flex-1 truncate transition-colors group-hover/subagent:text-foreground";
+
+export function OpenRequest(props: { request: ISubagentRequest }) {
+  return (
+    <span class="shrink-0 text-info-foreground underline-offset-2 group-hover/subagent:underline">
+      {props.request === "approval" ? "Open approval" : "Open question"}
+    </span>
+  );
+}
 
 // Follows SubagentTimelineLink in apps/web/src/components/chat/V2LifecycleRow.tsx.
-function SubagentCard(props: ICardProps) {
+export function SubagentCard(props: ICardProps) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const environment = useProvider(Environment);
@@ -101,7 +116,9 @@ function SubagentCard(props: ICardProps) {
   const live = () => threadState().Subagents[subagentId()];
   const agent = () => live() ?? props.item;
   const remote = () => props.item.remoteChild ?? live()?.remoteChild;
-  const title = () => formatSubagentDisplayTitle(props.item.title ?? "Subagent");
+  const title = () =>
+    formatSubagentDisplayTitle(props.item.title || props.compact?.Title || "Subagent");
+  const frame = () => (props.compact === undefined ? CARD : COMPACT_CARD);
   const liveStatus = () => agent().status;
   const status = () => (props.event === undefined ? liveStatus() : props.event.Status);
   const statusLabel = () => props.event?.Label ?? STATUS_VISUALS[liveStatus()].Label;
@@ -167,7 +184,43 @@ function SubagentCard(props: ICardProps) {
     },
   };
   const isPath = (text: string) => text.includes("/") && !text.includes(" ");
+  const compactDetail = () => {
+    const prompt = "prompt" in props.item ? props.item.prompt?.slice(0, 500) : undefined;
+    const held = detail() ?? subagentCardDetail(prompt);
+    return held === title() ? null : held;
+  };
+  const compactContent = (): JSX.Element => (
+    <>
+      <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span
+          class="truncate transition-colors group-hover/subagent:text-foreground data-detailed:sm:max-w-3/5 data-detailed:sm:shrink-0"
+          data-detailed={compactDetail() ? "" : undefined}
+        >
+          {title()}
+        </span>
+        <Show when={compactDetail()}>
+          {(held) => <span class="truncate text-muted-foreground/60 max-sm:hidden">{held()}</span>}
+        </Show>
+      </span>
+      <Show
+        when={props.compact?.Request}
+        fallback={<span class="shrink-0 text-muted-foreground/70">{statusLabel()}</span>}
+      >
+        {(held) => <OpenRequest request={held()} />}
+      </Show>
+      <Show when={timing().StartedAt}>
+        <span class="min-w-8 shrink-0 text-end text-muted-foreground/70 tabular-nums">
+          <AgentElapsed agent={timing()} />
+        </span>
+      </Show>
+    </>
+  );
   const content = (): JSX.Element => (
+    <Show when={props.compact !== undefined} fallback={fullContent()}>
+      {compactContent()}
+    </Show>
+  );
+  const fullContent = (): JSX.Element => (
     <>
       <SubagentAvatar
         driver={remote() === undefined ? props.item.driver : undefined}
@@ -219,7 +272,7 @@ function SubagentCard(props: ICardProps) {
       when={props.childThreadId}
       fallback={
         <div
-          class={`${CARD} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset`}
+          class={`${frame()} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset`}
           data-subagent
           tabindex="0"
           aria-description={statusLabel()}
@@ -240,7 +293,7 @@ function SubagentCard(props: ICardProps) {
           <>
             <button
               type="button"
-              class={`${CARD} cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset`}
+              class={`${frame()} cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset`}
               data-subagent
               aria-label={`Open ${title()}`}
               aria-description={statusLabel()}

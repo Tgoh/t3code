@@ -25,12 +25,14 @@ export type IRememberedSurface =
       "Source" | "RevealLine"
     >)
   | { Kind: "files"; Cwd: string; Trail: string | null }
+  | { Kind: "pullRequests" }
   | {
       Kind: "terminal";
       Id: string;
       Layout: ITerminalLayout;
       Launches: Record<string, ITerminalLaunch>;
     }
+  | { Kind: "subagents" }
   | { Kind: "thread"; ThreadId: string }
   | { Kind: "browser"; TabId: string };
 
