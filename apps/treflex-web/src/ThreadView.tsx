@@ -710,9 +710,6 @@ const ThreadConversationBody = (
   const showFind = (): boolean => {
     if (!findable()) return false;
     if (find() === undefined) {
-      // A reply still streaming must not carry a match away from under the reader.
-      release();
-      setStuck(false);
       void dispatch(openFind, session, scheme());
       flush();
     }
@@ -722,7 +719,8 @@ const ThreadConversationBody = (
   };
   const hideFind = () => {
     void dispatch(closeFind, session);
-    if (followAfterScroll(fromEnd(), fromEnd()) === "stick") goToEnd("find closed");
+    // Not during a reply, whose growth would take the reader off the match.
+    if (fromEnd() < 1 && turnState() === null) setStuck(true);
     if (stage.closest(SIDE_PANE) === null)
       window.dispatchEvent(new Event(FOCUS_OPEN_COMPOSER_EVENT));
     else lane.querySelector<HTMLElement>(COMPOSER_SELECTOR)?.focus();
@@ -773,13 +771,14 @@ const ThreadConversationBody = (
     window.removeEventListener("keydown", onFindEscape);
   });
   const showMatch = (target: Range | HTMLElement) => {
+    // A reply still streaming must not carry the match away from under the reader.
+    release();
+    setStuck(false);
     if (target instanceof Range) scrollRangeIntoView(target, scroller);
     const view = scroller.getBoundingClientRect();
     const height = view.height - parseFloat(getComputedStyle(content).paddingBottom);
     const { top, bottom } = target.getBoundingClientRect();
     if (top >= view.top + FIND_MARGIN_PX && bottom <= view.top + height - FIND_MARGIN_PX) return;
-    release();
-    setStuck(false);
     startOwnScroll();
     scroller.scrollBy(0, top - view.top - height / 3);
   };
@@ -810,7 +809,7 @@ const ThreadConversationBody = (
     () => ({ Query: findQuery(), Match: found(), Landed: find()?.Landed ?? 0 }),
     ({ Match, Landed }) => {
       const reveal = Match !== null && Landed !== revealed;
-      if (Match !== null || Landed === 0) revealed = Landed;
+      revealed = Landed;
       if (reveal) {
         const { Ids, First } = untrack(timeline);
         const index = Ids.indexOf(Match.RowId);
@@ -1053,11 +1052,7 @@ const ThreadConversationBody = (
             const next = fromEnd();
             const follow = followAfterScroll(lastFromEnd, next);
             const nowStuck =
-              follow === "stick" && find() === undefined
-                ? true
-                : follow === "detach"
-                  ? false
-                  : stuck();
+              follow === "stick" && found() === null ? true : follow === "detach" ? false : stuck();
             setStuck(nowStuck);
             lastFromEnd = next;
             if (!scrolling) {

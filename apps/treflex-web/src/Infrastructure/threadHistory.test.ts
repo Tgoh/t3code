@@ -53,6 +53,7 @@ describe("a history page", () => {
       $Type: "threadHistoryPage",
       ThreadId: "thread-1",
       Cursor: "cursor-1",
+      ThroughEntryId: null,
     });
     expect(loaded.items).toHaveLength(1);
     expect(loaded.items[0]!.item).toMatchObject({

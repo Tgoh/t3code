@@ -1,9 +1,9 @@
 import { onSettled, Show } from "solid-js";
-import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
+import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { ChevronDown, ChevronUp, X } from "./icons";
 import { formatThreadFindCount } from "./stockFiles";
-import { type IThreadFind, retryFind, searchFind, stepFind } from "./threadFind";
+import { type IThreadFind, loadingMatch, retryFind, searchFind, stepFind } from "./threadFind";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
@@ -30,12 +30,14 @@ export function ThreadFindBar(props: {
   const busy = useInFlight(searchFind, () => sessionState());
   const asked = () => props.find.Query.trim() !== "";
   const searching = () => asked() && busy() && props.find.Found === null;
+  const loading = useSelect(loadingMatch, session);
   const none = () => props.find.Found?.Total === 0;
   const label = () => {
     if (!asked()) return "";
     if (searching()) return "Searching…";
-    if (props.find.Failed) return "Search failed";
+    if (loading()) return "Loading…";
     const found = props.find.Found;
+    if (props.find.Failed) return found === null ? "Search failed" : "Load failed";
     return found === null ? "" : formatThreadFindCount(found.Index, found.Total);
   };
   const cannotStep = () => (props.find.Found?.Total ?? 0) === 0;
@@ -49,7 +51,7 @@ export function ThreadFindBar(props: {
         size="lg"
         role="search"
         aria-label={LABEL}
-        aria-busy={searching() ? "true" : undefined}
+        aria-busy={searching() || loading() ? "true" : undefined}
         class="w-full"
       >
         <InputGroupInput
@@ -84,7 +86,7 @@ export function ThreadFindBar(props: {
           >
             {label()}
           </span>
-          <Show when={props.find.Failed && !searching()}>
+          <Show when={props.find.Failed && !searching() && !loading()}>
             <Button size="xs" variant="ghost" onClick={() => void dispatch(retryFind, session)}>
               Retry
             </Button>

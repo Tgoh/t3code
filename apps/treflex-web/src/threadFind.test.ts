@@ -1,11 +1,18 @@
 import { fireTimer, settled } from "treflex";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { selectThread } from "./Environment";
+import { loadTowards } from "./HistoryWindow";
 import type { IThreadMatches } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
-import type { IWireTurnItem } from "./Infrastructure/wire";
-import { connect, configSnapshot, replayProvider } from "./testing/server";
+import type { IWireHistoryPage, IWireTurnItem } from "./Infrastructure/wire";
+import {
+  connect,
+  configSnapshot,
+  inFlightOf,
+  type ITestServer,
+  replayProvider,
+} from "./testing/server";
 import {
   assistantItem,
   emptyProjection,
@@ -17,6 +24,7 @@ import {
 import {
   canFind,
   closeFind,
+  loadingMatch,
   openFind,
   Refresh,
   retryFind,
@@ -51,9 +59,13 @@ describe("stepping between matches", () => {
   });
 });
 
-const opened = async (searchThread: (input: any) => IThreadMatches | Promise<IThreadMatches>) => {
+const opened = async (
+  searchThread: (input: any) => IThreadMatches | Promise<IThreadMatches>,
+  historyPage?: (cursor: string) => Promise<IWireHistoryPage>,
+) => {
   const asked: any[] = [];
   const server = await connect({
+    ...(historyPage === undefined ? {} : { historyPage }),
     commands: {
       delay: () => {},
       searchThread: (input: any) => {
@@ -66,8 +78,8 @@ const opened = async (searchThread: (input: any) => IThreadMatches | Promise<ITh
   await server.sendConfig({ ...snapshot, config: { ...snapshot.config, threadFind: true } });
   await server.open();
   const reply = assistantItem("a", "run-1", 1, "one two");
-  await server.sendThread(
-    snapshotOf(
+  await server.sendThread({
+    ...snapshotOf(
       {
         ...emptyProjection(),
         runs: [run("run-1", 1)],
@@ -76,7 +88,8 @@ const opened = async (searchThread: (input: any) => IThreadMatches | Promise<ITh
       },
       1,
     ),
-  );
+    ...(historyPage === undefined ? {} : { historyCursor: "older", hasMoreHistory: true }),
+  });
   await server.runtime.dispatch(openFind, server.session(), "light");
   const search = async (query: string) => {
     await server.runtime.dispatch(setFindQuery, server.session(), query, null);
@@ -160,6 +173,98 @@ describe("find in thread", () => {
     await tick();
     expect(asked[1]).toMatchObject({ Start: { EntryId: "a", Occurrence: 0 } });
     expect(find()).toMatchObject({ Landed: 1, Found: { Total: 5 } });
+  });
+
+  const pageOf = (id: string, nextCursor: string | null) =>
+    ({
+      snapshotSequence: 1,
+      items: [localRow(assistantItem(id, "run-1", 0, "two"), 0)],
+      nextCursor,
+      hasMoreHistory: nextCursor !== null,
+    }) as unknown as IWireHistoryPage;
+  const far = () =>
+    found({
+      Match: { EntryId: "far", Occurrence: 0 },
+      Entries: [
+        { EntryId: "far", First: 0, Count: 1 },
+        { EntryId: "a", First: 1, Count: 3 },
+      ],
+    });
+
+  it("loads back to an unloaded match on the first step, not while typing", async () => {
+    const cursors: string[] = [];
+    const { server, search, find } = await opened(far, async (cursor) => {
+      cursors.push(cursor);
+      return cursor === "older" ? pageOf("near", "oldest") : pageOf("far", null);
+    });
+    await search("two");
+    expect(cursors).toEqual([]);
+    expect(find()).toMatchObject({ Landed: 0, Found: { Index: 0 } });
+
+    await server.runtime.dispatch(stepFind, server.session(), 1);
+    await settled();
+    expect(cursors).toEqual(["older", "oldest"]);
+    expect(server.thread().Timeline).toEqual(["far", "near", "a"]);
+    expect(find()).toMatchObject({ Landed: 1, Found: { Index: 0 } });
+  });
+
+  const stops = {
+    "another step": (server: ITestServer) => server.runtime.dispatch(stepFind, server.session(), 1),
+    "closing find": (server: ITestServer) => server.runtime.dispatch(closeFind, server.session()),
+    "a new query": (server: ITestServer) =>
+      server.runtime.dispatch(setFindQuery, server.session(), "", null),
+    "leaving the thread": (server: ITestServer) =>
+      server.runtime.dispatch(selectThread, server.environment(), "thread-2"),
+  };
+  it.each(Object.entries(stops))("stops loading on %s", async (_, stop) => {
+    let release!: (page: IWireHistoryPage) => void;
+    const { server, search } = await opened(
+      far,
+      () => new Promise<IWireHistoryPage>((resolve) => (release = resolve)),
+    );
+    await search("two");
+    const session = server.session();
+    const loading = () => inFlightOf(server.runtime, loadTowards, () => server.thread().History!);
+    void server.runtime.dispatch(stepFind, session, 1);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(loading()).toBe(true);
+    expect(server.runtime.select(loadingMatch, session)).toBe(true);
+
+    await stop(server);
+    expect(loading()).toBe(false);
+    release(pageOf("far", null));
+    await settled();
+    expect(server.thread().Timeline).toEqual(["a"]);
+  });
+
+  it("goes on to the next match when a step stops the load", async () => {
+    let loads = 0;
+    const { server, search, find } = await opened(far, () => {
+      loads += 1;
+      return new Promise<IWireHistoryPage>(() => {});
+    });
+    await search("two");
+    void server.runtime.dispatch(stepFind, server.session(), 1);
+    await vi.waitFor(() => expect(loads).toBe(1));
+    await server.runtime.dispatch(stepFind, server.session(), 1);
+    await settled();
+    expect(find()).toMatchObject({ Landed: 1, Found: { Index: 1, Match: { EntryId: "a" } } });
+  });
+
+  it("says the messages failed to load, and tries them again", async () => {
+    let failing = true;
+    const { server, search, find } = await opened(far, async () => {
+      if (failing) throw serverFailure("down");
+      return pageOf("far", null);
+    });
+    await search("two");
+    await server.runtime.dispatch(stepFind, server.session(), 1);
+    await settled();
+    expect(find()).toMatchObject({ Failed: true, Landed: 0, Found: { Total: 4 } });
+    failing = false;
+    await server.runtime.dispatch(retryFind, server.session());
+    await settled();
+    expect(find()).toMatchObject({ Failed: false, Landed: 1 });
   });
 
   it("closes with its thread", async () => {

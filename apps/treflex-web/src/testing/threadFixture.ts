@@ -22,6 +22,7 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "EnvironmentReceiver",
   "ThreadReceiver",
   "loadEarlier",
+  "loadTowards",
   "holdOlderRows",
   "holdOlderPage",
   "loadShellRow",
