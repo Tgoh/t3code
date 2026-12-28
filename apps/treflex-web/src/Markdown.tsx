@@ -1,5 +1,10 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { type AssetResource, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
+import {
+  type AssetResource,
+  AuthTerminalOperateScope,
+  sessionGrantsScope,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
@@ -31,6 +36,7 @@ import {
   type IFence,
   isPlainLanguage,
   isSettled,
+  runnableCommand,
 } from "./codeHighlight";
 import { PathIcon } from "./PathIcon";
 import { ensureFileIconSprite, fileIconFor, hasSpecificIcon, languageFileName } from "./fileIcons";
@@ -64,7 +70,7 @@ import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
-import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
+import { Code, MessagesSquare, Play, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
@@ -100,12 +106,27 @@ import {
   webMediaLinkTarget,
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownLexer";
+import {
+  type IMathReader,
+  type IMathToken,
+  loadMath,
+  mathElement,
+  mayHaveMath,
+  readyMath,
+} from "./markdownMath";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
 import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import OpenThread, { type IOpenThread } from "./OpenThread";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
-import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
+import { StreamedCode } from "./StreamedCode";
+import ThreadSession, {
+  codeWrapped,
+  commandHost,
+  runReplyCommand,
+  toggleCodeWrap,
+  toggleDiagramSource,
+} from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
@@ -124,7 +145,7 @@ import {
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { colorScheme } from "./Preferences";
 import { editors, openInEditor, openInFileManager, openMode, openThreadLink } from "./Environment";
-import { openView, wordWrap } from "./Settings";
+import { openView, rendersMath, wordWrap } from "./Settings";
 import { type IWorkflowsView, viewHref } from "./Infrastructure/address";
 import { workflowLinkView } from "./workflowLinks";
 
@@ -170,8 +191,9 @@ interface IFileLinks {
   draftThreadId: string | null;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
-  /** Skills and models named in the text become chips. */
+  /** Models named in the text become chips, and with `skills` so do skills. */
   mentions: boolean;
+  skills: boolean;
   /** Whose places `#…` links go to; null where they're text. */
   fragments: "file" | "message" | null;
   /** The timeline row of the agent's reply the links are in. */
@@ -192,6 +214,7 @@ const FileLinkContext = createContext<IFileLinks>({
   draftThreadId: null,
   inLink: false,
   mentions: false,
+  skills: false,
   fragments: null,
   replyId: () => null,
 });
@@ -421,7 +444,7 @@ function ProseText(props: { text: string }) {
   );
   const plain = (text: () => string) => (
     <Show when={files.mentions} fallback={text()}>
-      <MentionText text={text()} />
+      <MentionText text={text()} skills={files.skills} />
     </Show>
   );
   return (
@@ -1398,6 +1421,11 @@ function ImageToken(props: ITokenProps) {
 const fragment = (places: IFileLinks["fragments"], id: string) =>
   places === "file" ? { id } : { "data-fragment": id };
 
+function MathToken(props: ITokenProps) {
+  const drawn = createMemo(() => mathElement(of<IMathToken>(props).Formula.Svg));
+  return <>{drawn()}</>;
+}
+
 function FootnoteRefToken(props: ITokenProps) {
   const ref = () => of<IFootnoteRef>(props);
   const { fragments } = useContext(FileLinkContext);
@@ -1436,6 +1464,7 @@ function FootnoteBackToken(props: ITokenProps) {
 const INLINE: Record<string, Component<ITokenProps>> = {
   footnoteRef: FootnoteRefToken,
   footnoteBack: FootnoteBackToken,
+  math: MathToken,
   codespan: CodeSpanToken,
   strong: StrongToken,
   em: EmToken,
@@ -1699,9 +1728,45 @@ const PlainCode = (props: { text: string }) => (
   </pre>
 );
 
+/** Whether more of the text is coming. */
+const StreamingContext = createContext<() => boolean>(() => false);
+
+/** Follows `runShellCommand` in apps/web/src/components/chat/useChatTerminalActions.ts. */
+function RunCommandButton(props: { command: string }) {
+  const environmentState = useEntity(useProvider(Environment));
+  const session = useProvider(ThreadSession);
+  const host = useSelect(commandHost, session);
+  const dispatch = useDispatch();
+  const mayRun = () =>
+    host() !== null && sessionGrantsScope(environmentState().Session, AuthTerminalOperateScope);
+  const run = async () => {
+    const refused = await dispatch(runReplyCommand, session, props.command);
+    if (refused != null)
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Couldn't run the command",
+          description: refused,
+        }),
+      );
+  };
+  return (
+    <Show when={mayRun()}>
+      <Button
+        variant="ghost-muted"
+        size="icon-xs"
+        aria-label="Run in terminal"
+        data-tip="Run in terminal"
+        onClick={() => void run()}
+      >
+        <Play class="size-3" />
+      </Button>
+    </Show>
+  );
+}
+
 // Follows MarkdownCodeBlock and SuspenseShikiCodeBlock in
-// apps/web/src/components/chat/MarkdownCodeBlock.tsx, and MarkdownMermaidCodeBlock.tsx beside it,
-// highlighting and drawing only settled blocks.
+// apps/web/src/components/chat/MarkdownCodeBlock.tsx, and MarkdownMermaidCodeBlock.tsx beside it.
 function CodeToken(props: ITokenProps) {
   const environment = useProvider(Environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
@@ -1710,6 +1775,7 @@ function CodeToken(props: ITokenProps) {
   const fence = createMemo(() => fenceOf(code().lang), {
     equals: (a, b) => a.Language === b.Language && a.Title === b.Title,
   });
+  const files = useContext(FileLinkContext);
   const key = useContext(BlockPath);
   const session = key === null ? null : useProvider(ThreadSession);
   const sessionState = session === null ? null : useEntity(session);
@@ -1724,8 +1790,11 @@ function CodeToken(props: ITokenProps) {
     else void dispatch(toggleCodeWrap, session, key, wrapped());
   };
   const wrapLabel = () => (wrapped() ? "Disable line wrap" : "Wrap lines");
+  const streaming = useContext(StreamingContext);
+  const open = createMemo(() => streaming() && !isSettled(code()));
+  const wasOpen = createMemo((held: boolean | undefined) => held === true || open());
   const hasDiagram = createMemo(
-    () => fence().Language === "mermaid" && isSettled(code()) && code().text.trim() !== "",
+    () => fence().Language === "mermaid" && !open() && code().text.trim() !== "",
   );
   const [unkeyedSource, setUnkeyedSource] = createSignal(false);
   const sourceShown = () =>
@@ -1745,7 +1814,7 @@ function CodeToken(props: ITokenProps) {
   const diagram = createMemo(() => hasDiagram() && !sourceShown());
   const wanted = createMemo(
     () =>
-      isSettled(code()) && !diagram() && !isPlainLanguage(fence().Language)
+      !open() && !diagram() && !isPlainLanguage(fence().Language)
         ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
         : null,
     {
@@ -1816,15 +1885,36 @@ function CodeToken(props: ITokenProps) {
               <WrapText class="size-3" />
             </Button>
           </Show>
+          <Show when={files.replyId() !== null && !streaming() && runnableCommand(code())}>
+            {(command) => <RunCommandButton command={command()} />}
+          </Show>
           <CopyButton size="icon-xs" text={code().text} label="Copy code" />
         </span>
       </div>
       <Show
         when={diagram()}
         fallback={
-          <Show when={html()} fallback={<PlainCode text={code().text} />}>
-            {(markup) => (
-              <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
+          <Show
+            when={
+              wasOpen() && !isPlainLanguage(fence().Language)
+                ? `${environmentColorScheme()} ${fence().Language}`
+                : undefined
+            }
+            keyed
+            fallback={
+              <Show when={html()} fallback={<PlainCode text={code().text} />}>
+                {(markup) => (
+                  <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
+                )}
+              </Show>
+            }
+          >
+            {(_look) => (
+              <StreamedCode
+                text={code().text}
+                language={fence().Language}
+                scheme={environmentColorScheme()}
+              />
             )}
           </Show>
         }
@@ -1856,6 +1946,8 @@ const BLOCK: Record<string, Component<ITokenProps>> = {
   table: TableToken,
   code: CodeToken,
   footnotes: FootnotesToken,
+  math: MathToken,
+  mathBlock: MathToken,
 };
 
 function TopBlock(props: {
@@ -1919,6 +2011,30 @@ export function useFileLinkHost() {
   );
 }
 
+/** What reads the formulas in a text, or null while there are none to draw. */
+export function useMathReader(
+  text: () => string,
+  texDelimiters: boolean,
+): () => IMathReader | null {
+  const enabled = useSelect(rendersMath, useProvider(Environment));
+  const wanted = createMemo(() => enabled() && mayHaveMath(text()));
+  const [loads, setLoads] = createSignal(0);
+  createEffect(
+    () => wanted() && readyMath(texDelimiters) === null,
+    (load) => {
+      if (!load) return;
+      void loadMath().then(
+        () => setLoads((count) => count + 1),
+        (error: unknown) => console.warn("Math rendering failed to load", error),
+      );
+    },
+  );
+  return createMemo(() => {
+    loads();
+    return wanted() ? readyMath(texDelimiters) : null;
+  });
+}
+
 export function Markdown(props: {
   text: string;
   fromUser: boolean;
@@ -1935,7 +2051,7 @@ export function Markdown(props: {
     Cwd: string | undefined;
     BaseDir: string | undefined;
     /** Reads `text`. */
-    Read: () => IMarkdownFile;
+    Read: (math: IMathReader | null) => IMarkdownFile;
     /** Follows a `#…` link clicked under `root`. */
     OpenFragment: (href: string, root: Element) => void;
   };
@@ -1952,14 +2068,17 @@ export function Markdown(props: {
   const editsTasks = untrack(() => props.onTask) !== undefined;
   const inert = untrack(() => props.inert) === true;
   const isFile = untrack(() => props.files) !== undefined;
+  const streaming = () => props.streaming === true;
   const lex = createMarkdownLexer(props.fromUser, {
     Questions: !isFile && !inert && page === undefined,
+    Insights: untrack(() => props.reply) === true,
     Inert: inert,
     Host: page,
   });
+  const math = props.fromUser ? () => null : useMathReader(() => props.text, page === undefined);
   const shown = createMemo((): Pick<IMarkdownFile, "Blocks" | "Whole"> & Partial<IMarkdownFile> => {
-    if (props.files !== undefined) return props.files.Read();
-    const { Blocks: blocks, WholeHtml } = lex(props.text, props.streaming === true);
+    if (props.files !== undefined) return props.files.Read(math());
+    const { Blocks: blocks, WholeHtml } = lex(props.text, streaming(), math());
     return {
       Blocks: blocks,
       Whole: WholeHtml === null ? null : sanitizeHtml(markdownHtml(WholeHtml)),
@@ -1991,7 +2110,8 @@ export function Markdown(props: {
     draftThreadId,
     // Paths in prose become links only outside one.
     inLink: inert,
-    mentions: !isFile && !inert,
+    mentions: page !== undefined || (!isFile && !inert && !threadless),
+    skills: page === undefined,
     fragments: isFile ? "file" : inert ? null : "message",
     replyId: () => (props.reply === true ? (props.id ?? null) : null),
     page,
@@ -2030,7 +2150,7 @@ export function Markdown(props: {
   };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>
-      blockTasks(block).map((_, Task) => ({ Block, Task })),
+      blockTasks(block).map((_, Task) => ({ Block, Task, Math: math() })),
     );
     const task = tasks[place];
     return task !== undefined && props.onTask?.(task, checked) === true;
@@ -2038,39 +2158,44 @@ export function Markdown(props: {
   return (
     <MessageContext value={untrack(() => props.message) ?? null}>
       <FileLinkContext value={files}>
-        <Caught fallback={<div class="chat-markdown whitespace-pre-wrap">{props.text}</div>}>
-          <Show
-            when={shown().Whole !== null}
-            fallback={
-              <div class="chat-markdown" onClick={onClick} data-tip-shared>
-                <For each={shown().Blocks} keyed={false}>
-                  {(token, index) => (
-                    <TopBlock
-                      token={token()}
-                      fromUser={props.fromUser}
-                      markup={isFile ? (shown().Markup?.get(token()) ?? null) : undefined}
-                      key={props.id === undefined ? null : `${props.id}:${index}`}
-                      onTask={
-                        editsTasks
-                          ? (task, checked) =>
-                              props.onTask?.({ Block: index, Task: task }, checked) === true
-                          : undefined
-                      }
-                    />
-                  )}
-                </For>
-              </div>
-            }
-          >
-            <RawHtml
-              class="chat-markdown"
-              onClick={onClick}
-              markup={shown().Whole ?? ""}
-              fileLink={(source) => <HtmlFileLink source={source} />}
-              onTask={editsTasks ? toggleInWhole : undefined}
-            />
-          </Show>
-        </Caught>
+        <StreamingContext value={streaming}>
+          <Caught fallback={<div class="chat-markdown whitespace-pre-wrap">{props.text}</div>}>
+            <Show
+              when={shown().Whole !== null}
+              fallback={
+                <div class="chat-markdown" onClick={onClick} data-tip-shared>
+                  <For each={shown().Blocks} keyed={false}>
+                    {(token, index) => (
+                      <TopBlock
+                        token={token()}
+                        fromUser={props.fromUser}
+                        markup={isFile ? (shown().Markup?.get(token()) ?? null) : undefined}
+                        key={props.id === undefined ? null : `${props.id}:${index}`}
+                        onTask={
+                          editsTasks
+                            ? (task, checked) =>
+                                props.onTask?.(
+                                  { Block: index, Task: task, Math: math() },
+                                  checked,
+                                ) === true
+                            : undefined
+                        }
+                      />
+                    )}
+                  </For>
+                </div>
+              }
+            >
+              <RawHtml
+                class="chat-markdown"
+                onClick={onClick}
+                markup={shown().Whole ?? ""}
+                fileLink={(source) => <HtmlFileLink source={source} />}
+                onTask={editsTasks ? toggleInWhole : undefined}
+              />
+            </Show>
+          </Caught>
+        </StreamingContext>
       </FileLinkContext>
     </MessageContext>
   );

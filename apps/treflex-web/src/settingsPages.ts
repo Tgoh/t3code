@@ -474,6 +474,7 @@ const APPEARANCE: ISettingsSection[] = [
         Description:
           "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.",
         Control: switchControl,
+        Applied: true,
       }),
       clientRow("wordWrap", {
         Id: "wordWrap",

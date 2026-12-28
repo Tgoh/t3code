@@ -24,6 +24,7 @@ export type IPaletteIcon =
   | "project"
   | "thread"
   | "files"
+  | "contents"
   | "focus"
   | "rename"
   | "link"

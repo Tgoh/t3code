@@ -20,7 +20,7 @@ import {
 
 import { OfferFocus } from "./fileFocus";
 import { createPositionMemory } from "./filePreview";
-import { Markdown, useFileLinkHost } from "./Markdown";
+import { Markdown, useFileLinkHost, useMathReader } from "./Markdown";
 import { anchorIds, findAnchor, fragmentOf } from "./markdownAnchors";
 import { openFragment, readMarkdownFile, shownMarkdownText } from "./markdownFile";
 import { FRAGMENT_PREFIX, type IAnchor } from "./markdownFileTokens";
@@ -68,7 +68,8 @@ export default function ChunkedMarkdown(props: {
   files: { Cwd: string | undefined; BaseDir: string | undefined };
   positionKey: string | null;
 }) {
-  const split = createMemo(() => splitMarkdown(props.text, undefined, { math: false }));
+  const math = useMathReader(() => props.text, true);
+  const split = createMemo(() => splitMarkdown(props.text, undefined, { math: math() !== null }));
   /** The file's notes, when they're split off, are the last piece. */
   const pieces = createMemo((): IPiece[] => {
     const { chunks, footnotes } = split();
@@ -94,7 +95,7 @@ export default function ChunkedMarkdown(props: {
     let index: IPieceIndex = { Shown: piece.Text, Anchors: [], Ids: [] };
     if (piece.Text.length <= LARGE_MARKDOWN_CHUNK_MAX_CHARS) {
       const source = sourceOf(piece.Text);
-      const file = readMarkdownFile(source, piece.Notes?.());
+      const file = readMarkdownFile(source, piece.Notes?.(), math());
       const shown = shownMarkdownText(file, source, { ...props.files, Host: host() });
       index = { Shown: shown, Anchors: file.Anchors, Ids: file.Ids };
     }
@@ -240,7 +241,7 @@ export default function ChunkedMarkdown(props: {
               fromUser={false}
               files={{
                 ...props.files,
-                Read: () => readMarkdownFile(sourceOf(own.text), own.notes?.()),
+                Read: (math) => readMarkdownFile(sourceOf(own.text), own.notes?.(), math),
                 OpenFragment: followFragment,
               }}
             />

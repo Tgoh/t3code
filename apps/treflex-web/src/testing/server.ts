@@ -163,6 +163,8 @@ type IEffectModule =
   | typeof import("../Infrastructure/environmentInfo")
   | typeof import("../Infrastructure/fileTreeMemory")
   | typeof import("../Infrastructure/folderCatalog")
+  | typeof import("../Infrastructure/issueDrafts")
+  | typeof import("../Infrastructure/issues")
   | typeof import("../Infrastructure/licenses")
   | typeof import("../Infrastructure/maintenance")
   | typeof import("../Infrastructure/modelMemory")
@@ -343,6 +345,8 @@ export async function connect({
     licenseNotices: () => [],
     databaseNoticeDismissed: () => false,
     storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
+    storedIssueDraft: () => null,
+    storeIssueDraft: () => {},
     storedPullRequestDraft: () => null,
     storePullRequestDraft: () => {},
     storedStash: () => [],

@@ -65,7 +65,7 @@ import {
   WorkflowRunTrack,
   WorkflowsEmpty,
 } from "./WorkflowParts";
-import { WorkflowPullRequestPane } from "./WorkflowPullRequestPane";
+import { WorkflowItemPane } from "./WorkflowItemPane";
 import { WorkflowRunFeed } from "./WorkflowRunFeed";
 import WorkflowsPage, {
   answerQuestion,
@@ -236,7 +236,7 @@ export function WorkflowInboxView() {
     sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope);
   const runLayer = () => pageState().RunOpen && ask() !== null;
   const runShown = () => runLayer() || ask() === null;
-  /** The thread or pull request over the picked run or question. */
+  /** The linked item over the picked run or question. */
   const pane = createMemo(
     () => {
       const view = environmentState().Local.View;
@@ -641,7 +641,7 @@ export function WorkflowInboxView() {
         return "ThreadId" in held ? (
           <WorkflowThreadPane {...layer} threadId={held.ThreadId} />
         ) : (
-          <WorkflowPullRequestPane {...layer} pullRequest={held.PullRequest} />
+          <WorkflowItemPane {...layer} pane={held} />
         );
       }}
     </Show>

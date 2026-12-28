@@ -76,7 +76,11 @@ describe("the key dispatcher", () => {
       const blocked = setup("terminal.toggle");
       blocked.state.palette = true;
       expect(blocked.press("j")).toBe(false);
-      for (const command of ["commandPalette.toggle", "filePicker.toggle"] as const) {
+      for (const command of [
+        "commandPalette.toggle",
+        "filePicker.toggle",
+        "projectSearch.toggle",
+      ] as const) {
         const toggle = setup(command);
         toggle.state.palette = true;
         expect(toggle.press("k")).toBe(true);

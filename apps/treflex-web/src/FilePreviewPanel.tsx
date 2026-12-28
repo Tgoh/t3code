@@ -265,7 +265,8 @@ function RenderedMarkdown(props: {
             files={{
               Cwd: props.cwd,
               BaseDir: props.baseDir,
-              Read: () => readMarkdownFile(maskMarkdownFrontmatter(props.text)),
+              Read: (math) =>
+                readMarkdownFile(maskMarkdownFrontmatter(props.text), undefined, math),
               OpenFragment: openFragment,
             }}
             onTask={untrack(() => props.onEdit) === undefined ? undefined : toggleTask}

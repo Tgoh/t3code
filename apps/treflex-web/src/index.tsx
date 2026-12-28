@@ -71,6 +71,7 @@ import {
   handoffOptionsImpl,
   listEntriesImpl,
   rewindImpl,
+  searchContentsImpl,
   searchEntriesImpl,
   searchThreadsImpl,
   olderSettledImpl,
@@ -133,7 +134,8 @@ import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelM
 import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/pendingKeys";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
-import { issueLook } from "./Infrastructure/issuesImpl";
+import { issueDraftImplementations } from "./Infrastructure/issueDrafts";
+import { issueImplementations, issueLook } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
@@ -226,6 +228,7 @@ runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(agentFileImpl);
 runtime.registerImplementation(searchEntriesImpl);
+runtime.registerImplementation(searchContentsImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(modeLimitsImpl);
@@ -285,6 +288,9 @@ for (const listImpl of pullRequestListImplementations) {
   runtime.registerImplementation(listImpl);
 }
 runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
+for (const issueImpl of [...issueImplementations, ...issueDraftImplementations]) {
+  runtime.registerImplementation(issueImpl);
+}
 runtime.registerResourceType("issueLook", issueLook);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);

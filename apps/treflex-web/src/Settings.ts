@@ -115,7 +115,7 @@ import {
   usageScan,
 } from "./UsagePage";
 import { loadModels } from "./VoiceModels";
-import type { IRunPane } from "./workflowPane";
+import { type IRunPane, paneView } from "./workflowPane";
 import {
   closeRuns,
   getDefaultWorkflowsPage,
@@ -356,8 +356,7 @@ export const openRunDetail = action(function* openRunDetail(
     ...view,
     Run: runId,
     Detail: false,
-    Pane: null,
-    PullRequest: null,
+    ...paneView(null),
   };
   yield* writeAddressEffect({
     Address: addressOf(draft, draft.Local.SelectedThreadId, under),
@@ -372,12 +371,12 @@ export const closeRunDetail = action(function* closeRunDetail(
 ): ActionGenerator {
   const view = draft.Local.View;
   if (view?.Kind !== "workflows" || !view.Detail || (yield* stepBackEffect())) return;
-  yield* showView(draft, { ...view, Detail: false, Pane: null, PullRequest: null });
+  yield* showView(draft, { ...view, Detail: false, ...paneView(null) });
   yield* syncAddress(draft, false);
 });
 
 // Follows togglePane and onCloseLinked in apps/web/src/components/workflows/WorkflowsPage.tsx.
-/** Shows a run's thread or pull request in its place, or with none, goes back to what it covered. */
+/** Shows something a run links to in its place, or with none, goes back to what it covered. */
 export const showPane = action(function* showPane(
   draft: IEnvironment,
   pane: ({ RunId: string } & IRunPane) | null,
@@ -387,8 +386,7 @@ export const showPane = action(function* showPane(
   yield* showView(draft, {
     ...view,
     Run: pane === null ? view.Run : pane.RunId,
-    Pane: pane !== null && "ThreadId" in pane ? pane.ThreadId : null,
-    PullRequest: pane !== null && "PullRequest" in pane ? pane.PullRequest : null,
+    ...paneView(pane),
   });
   yield* syncAddress(draft, false);
 });
@@ -842,6 +840,10 @@ export function* confirmThreadDelete(draft: IEnvironment): SelectorGenerator<boo
 
 export function* wordWrap(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.wordWrap ?? true;
+}
+
+export function* rendersMath(draft: IEnvironment): SelectorGenerator<boolean> {
+  return draft.Local.ClientSettings?.mathRenderingEnabled ?? false;
 }
 
 /** The agents the open Usage page's summary still waits on a usage access answer for. */

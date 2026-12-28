@@ -15,6 +15,7 @@ import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "t
 import type { INewWorktree } from "../draftWorkspace";
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IOlderCursor, IOlderRows } from "../olderSettled";
+import type { IIssueReference } from "./issues";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -302,6 +303,14 @@ export type IThreadCommand =
   | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)
   | ({ Kind: "unlinkPullRequest" } & IPullRequestKey)
   | ({ Kind: "watchPullRequest"; Watching: boolean } & IPullRequestKey)
+  | {
+      Kind: "linkIssue";
+      Reference: IIssueReference;
+      Url: string;
+      DisplayKey: string;
+      Title: string;
+    }
+  | { Kind: "unlinkIssue"; Reference: IIssueReference }
   /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
   | { Kind: "stopSubagent"; SubagentId: string | null }
   | { Kind: "stopWorkflow"; SubagentId: string }
@@ -385,6 +394,33 @@ interface ISearchEntriesEffect extends Effect {
 
 export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEntries>(
   "searchEntries",
+);
+
+export interface IContentMatch {
+  path: string;
+  lineNumber: number;
+  lineContent: string;
+  matchRanges: Array<{ start: number; end: number }>;
+}
+
+type IContentAnswer =
+  | { Kind: "found"; Matches: IContentMatch[]; Truncated: boolean; InvalidRegex: boolean }
+  /** The server hasn't finished its first pass over the folder. */
+  | { Kind: "indexing"; Message: string };
+
+interface ISearchContentsEffect extends Effect {
+  $Type: "searchContents";
+  EnvironmentId: string;
+  Cwd: string;
+  Query: string;
+  Limit: number;
+  CaseSensitive: boolean;
+  WholeWord: boolean;
+  UseRegex: boolean;
+}
+
+export const searchContentsEffect = defineEffect<ISearchContentsEffect, IContentAnswer>(
+  "searchContents",
 );
 
 interface IListEntriesEffect extends Effect {

@@ -22,11 +22,6 @@ import { isPlainClick } from "./Markdown";
 import { openView, workflowsOn } from "./Settings";
 import { WorkflowChip, WorkflowStateWord } from "./WorkflowParts";
 
-interface IPullRequestItem {
-  reference: IPullRequestReference;
-  url: string;
-}
-
 interface IItemRuns extends Entity<IItemRuns> {
   EnvironmentId: string;
   Item: WorkflowRunsAboutInput;
@@ -45,36 +40,40 @@ const readRuns = action(function* readRuns(draft: IItemRuns): OpenGenerator {
 
 // Follows apps/web/src/components/workflows/WorkflowRunsAbout.tsx.
 /** The workflow runs about a pull request or that touched it, on its own view. */
-export function WorkflowRunsAbout(props: IPullRequestItem) {
+export const WorkflowRunsAbout = (props: { reference: IPullRequestReference; url: string }) => (
+  <WorkflowRunsAboutItem
+    item={workflowRunsAboutPullRequest(
+      {
+        projectId: props.reference.ProjectId as IProjectId,
+        host: props.reference.Host,
+        repository: props.reference.Repository,
+        number: props.reference.Number,
+      },
+      props.url,
+    )}
+  />
+);
+
+/** The workflow runs about a pull request or issue, or that touched it. */
+export function WorkflowRunsAboutItem(props: { item: WorkflowRunsAboutInput }) {
   const on = useSelect(workflowsOn, useProvider(Environment));
   return (
     <Show when={on() === true}>
-      <Runs reference={props.reference} url={props.url} />
+      <Runs item={props.item} />
     </Show>
   );
 }
 
-function Runs(props: IPullRequestItem) {
+function Runs(props: { item: WorkflowRunsAboutInput }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   const held = useProvider(ItemRuns, () =>
-    untrack(() => {
-      const { ProjectId, Host, Repository, Number } = props.reference;
-      return {
-        EnvironmentId: environmentState().EnvironmentId,
-        Item: workflowRunsAboutPullRequest(
-          {
-            projectId: ProjectId as IProjectId,
-            host: Host,
-            repository: Repository,
-            number: Number,
-          },
-          props.url,
-        ),
-        Runs: null,
-      };
-    }),
+    untrack(() => ({
+      EnvironmentId: environmentState().EnvironmentId,
+      Item: props.item,
+      Runs: null,
+    })),
   );
   const heldState = useEntity(held);
   onSettled(() => void dispatch(readRuns, held));

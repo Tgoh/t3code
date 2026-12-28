@@ -295,6 +295,7 @@ import {
 } from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
+import { getDefaultIssuePanel, type IIssuePanel, showIssue } from "./Issue";
 import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
@@ -331,7 +332,14 @@ import {
   openDetails,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, shownPlace, threadStarted, threadVisible, unsent } from "./checkout";
+import {
+  checkout,
+  shownPlace,
+  threadStarted,
+  threadVisible,
+  unsent,
+  visibleThreadId,
+} from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -3734,6 +3742,10 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     yield* followPullRequest(shown.Panel);
     return;
   }
+  if (shown.Kind === "issue") {
+    yield* showIssue(shown.Panel);
+    return;
+  }
   if (shown.Kind === "browser") {
     yield* handOff(browserTabShown(draft.Browser, shown.TabId));
     return;
@@ -4358,6 +4370,10 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "pullRequests":
       return { Kind: "pullRequests" };
+    case "issue": {
+      const { Reference, Url, DisplayKey } = surface.Panel;
+      return { Kind: "issue", Reference: { ...Reference }, Url, DisplayKey };
+    }
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
       const { Commit, ComparesWith, ToolCallId } = surface.Panel;
@@ -4417,6 +4433,11 @@ function* restoredSurface(
     const { Reference, Url, FromList, Tab } = surface;
     const panel = getDefaultPullRequestPanel(draft.EnvironmentId, Reference, Url, FromList, Tab);
     return { Kind: "pullRequest", Panel: yield* entity<IPullRequestPanel>(panel) };
+  }
+  if (surface.Kind === "issue") {
+    const { Reference, Url, DisplayKey } = surface;
+    const panel = getDefaultIssuePanel(draft.EnvironmentId, Reference, Url, DisplayKey);
+    return { Kind: "issue", Panel: yield* entity<IIssuePanel>(panel) };
   }
   if (surface.Kind === "terminal") {
     const { Id, Layout, Launches } = surface;
@@ -4816,6 +4837,30 @@ export const runScript = action(function* runScript(
   if (refused !== null) draft.ScriptError = refused;
   else if (script.autoOpenPreview && script.previewUrl && (yield* select(hasBrowser, draft)))
     yield* openPage(draft, { Url: script.previewUrl }, "Could not open preview");
+});
+
+/**
+ * The thread whose terminal runs a command from this one's replies: the main one, which a side chat
+ * or subagent shares only when it works in the same checkout.
+ */
+export function* commandHost(draft: IThreadSession): SelectorGenerator<IThreadSession | null> {
+  const hostId = yield* visibleThreadId(draft);
+  if (hostId === null) return null;
+  const host = (yield* getData(draft, "Selection"))?.ThreadSessions[hostId];
+  if (host === undefined) return null;
+  const own = yield* checkout(draft);
+  return own !== null && own.Cwd === (yield* checkout(host))?.Cwd ? host : null;
+}
+
+/** Runs a command from a reply. Answers why it couldn't, or null. */
+export const runReplyCommand = action(function* runReplyCommand(
+  draft: IThreadSession,
+  command: string,
+): OpenGenerator<string | null> {
+  const host = yield* select(commandHost, draft);
+  if (host === null) return "This thread's terminal isn't open here.";
+  yield* restoreSize(host);
+  return yield* runInTerminal(host.Terminal, command, false, true);
 });
 
 export function* diffLoading(draft: IThreadSession): SelectorGenerator<boolean> {

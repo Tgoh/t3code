@@ -349,3 +349,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the first press turns the button into its question and any second press answers it, however soon. A double-click, or a held Enter, on Merge, Approve, Close or Revert does it for real, with no time to read the question.
 - **Status:** found on 2026-12-28 by reading the code, not reproduced.
 - **Treflex:** not affected; `ui/inlineConfirm.ts` ignores such a press and keeps asking.
+
+## Issue panel: the pencil that edits the description never shows for a mouse
+
+- **Where:** the Description section's `actions` in `apps/web/src/components/issue/IssueDetailPanel.tsx`, and `PullRequestSection` in `apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx`.
+- **What goes wrong:** `PullRequestEditButton` is transparent until the pointer is over an ancestor with the `group` class, and the section's heading has none. It shows only on touch screens or with keyboard focus, though a click on the empty space still opens the editor.
+- **Status:** reproduced on 2026-12-28: its opacity stays 0 with the pointer on the heading and on the button itself.
+- **Treflex:** not affected; the button is beside the text, inside a `group`.
+
+## Issue panel: saving a title with Enter puts the focus on the issue's link
+
+- **Where:** `save` and `cancelEditing` in `apps/web/src/components/issue/IssueDetailPanel.tsx`.
+- **What goes wrong:** the focus is meant to return to the Edit title button. It ends up on the link that opens the issue on its host.
+- **Status:** reproduced on 2026-12-28, with the server's answers replaced by a stand-in; the cause wasn't looked into.
+- **Treflex:** not affected.

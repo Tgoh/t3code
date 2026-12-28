@@ -9,6 +9,7 @@ import Environment from "./Environment";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { DetailsIssueRows, IssueLines } from "./LinkedIssueRows";
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
+import { issuesOf } from "./RightPanel";
 import { configSnapshot, connect, replayProvider } from "./testing/server";
 import { THREAD_ID, thread } from "./testing/threadFixture";
 import ThreadSession from "./ThreadSession";
@@ -55,7 +56,7 @@ async function shown(
 ) {
   const server = await connect({
     address: THREAD_ID,
-    commands: { delay: () => {} } as never,
+    commands: { delay: () => {}, issueDetail: () => LOOK } as never,
     resources: { exposes: { "LinkedIssue/Look": LOOK } },
   });
   const { config, ...rest } = configSnapshot([replayProvider()]);
@@ -117,7 +118,7 @@ async function shown(
     button!.click();
     await settle();
   };
-  return { part, labels, press, send };
+  return { part, labels, press, send, settle, session: server.session };
 }
 
 describe("linked issues", () => {
@@ -151,6 +152,23 @@ describe("linked issues", () => {
     expect(app.labels("details")).toHaveLength(3);
     await app.press("Show less");
     expect(app.labels("details")).toHaveLength(1);
+  });
+
+  it("open beside the thread on a plain click, and leave other clicks to the browser", async () => {
+    const app = await shown([issue(1)]);
+    const click = async (name: string, ctrlKey: boolean) => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey });
+      // jsdom can't follow the link.
+      window.addEventListener("click", (held) => held.preventDefault(), { once: true });
+      const before = issuesOf(app.session().Panels.Right).length;
+      app.part(name).querySelector("a")!.dispatchEvent(event);
+      await app.settle();
+      return issuesOf(app.session().Panels.Right).length - before;
+    };
+    expect(await click("panel", true)).toBe(0);
+    expect(await click("panel", false)).toBe(1);
+    expect(await click("details", false)).toBe(0);
+    expect(issuesOf(app.session().Panels.Right)[0]?.DisplayKey).toBe("#1");
   });
 
   it("stop at eight in the hover card", async () => {

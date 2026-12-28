@@ -15,9 +15,11 @@ import LinkedIssue, {
   followIssue,
   issueLinkKey,
   issueReference,
+  openIssue,
   showAllIssues,
   threadIssues,
 } from "./LinkedIssues";
+import { isPlainClick } from "./Markdown";
 import { ActorAvatar, actorLogin } from "./pullRequestLook";
 import { LABEL, ROW } from "./threadDetailsStyles";
 import ThreadSession from "./ThreadSession";
@@ -136,10 +138,24 @@ function Lines(props: { link: ThreadIssueLink; look: IIssueLook | null }) {
 const linkLabel = (link: ThreadIssueLink, look: IIssueLook | null) =>
   `Issue ${link.displayKey}: ${look?.title ?? link.title}`;
 
+/** A plain click opens the issue beside the thread; any other follows the link to its page. */
+function useOpenIssue(link: () => ThreadIssueLink) {
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  return (event: MouseEvent) => {
+    if (!isPlainClick(event)) return;
+    event.preventDefault();
+    const { url, displayKey } = link();
+    void dispatch(openIssue, session, issueReference(link()), url, displayKey);
+  };
+}
+
 function PanelRow(props: { link: ThreadIssueLink }) {
   const look = useIssueLook(() => props.link);
+  const openHere = useOpenIssue(() => props.link);
   return (
     <a
+      onClick={openHere}
       href={props.link.url}
       target="_blank"
       rel="noopener"
@@ -165,6 +181,7 @@ export function LinkedIssuesSection(props: { links: ReadonlyArray<ThreadIssueLin
 
 function DetailsRow(props: { link: ThreadIssueLink }) {
   const look = useIssueLook(() => props.link);
+  const openHere = useOpenIssue(() => props.link);
   const title = () => look()?.title ?? props.link.title;
   const Card = () => (
     <span class="flex w-72 max-w-full min-w-0 items-center gap-2 py-0.5">
@@ -175,6 +192,7 @@ function DetailsRow(props: { link: ThreadIssueLink }) {
     <div class="pb-1.5">
       <a
         ref={hoverCard(Card, {})}
+        onClick={openHere}
         href={props.link.url}
         target="_blank"
         rel="noopener"

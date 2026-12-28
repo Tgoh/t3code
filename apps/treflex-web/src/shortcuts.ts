@@ -55,6 +55,7 @@ export const inBrowserPanel = (target: EventTarget | null): boolean =>
 const PALETTE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "commandPalette.toggle",
   "filePicker.toggle",
+  "projectSearch.toggle",
 ]);
 
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */

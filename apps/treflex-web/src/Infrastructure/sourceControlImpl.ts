@@ -548,7 +548,10 @@ export const runScriptImpl = implementation(runScriptEffect, async (input) => {
   );
   await inEnvironment(
     input.EnvironmentId,
-    request(WS_METHODS.terminalWrite, { ...ids, data: projectScriptTerminalInput(input.Command) }),
+    request(WS_METHODS.terminalWrite, {
+      ...ids,
+      data: input.KeepInHistory ? `${input.Command}\r` : projectScriptTerminalInput(input.Command),
+    }),
   );
 });
 
