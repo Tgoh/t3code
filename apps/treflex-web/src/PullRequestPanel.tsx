@@ -40,6 +40,7 @@ import {
   CheckStatusIcon,
   checksLook,
   Dot,
+  lookLabel,
   lookTone,
   openOnHost,
   OutcomeIcon,
@@ -745,6 +746,14 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
               <span class="flex items-center gap-1 text-muted-foreground">
                 <Lock class="size-3.5" />
                 Private
+              </span>
+            </Badge>
+          </Show>
+          <Show when={props.detail.state !== "open"}>
+            <Badge size="control" variant="outline">
+              <span class={`flex items-center gap-1 ${lookTone(pullRequestLook(props.detail))}`}>
+                <PullRequestGlyph look={pullRequestLook(props.detail)} class="size-3.5" />
+                {lookLabel(pullRequestLook(props.detail))}
               </span>
             </Badge>
           </Show>

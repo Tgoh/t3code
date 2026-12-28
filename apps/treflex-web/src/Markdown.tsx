@@ -76,6 +76,7 @@ import {
   noteId,
   noteRefId,
 } from "./markdownFileTokens";
+import { alertLabel, type IAlertQuote } from "./markdownAlerts";
 import { markdownHtml } from "./markdownFootnotes";
 import type { IMarkdownTaskRef } from "./markdownTasks";
 import { decodeEntities, plainText } from "./markdownText";
@@ -1427,8 +1428,11 @@ function HeadingToken(props: ITokenProps) {
 
 function BlockquoteToken(props: ITokenProps) {
   return (
-    <blockquote>
-      <Blocks tokens={of<Tokens.Blockquote>(props).tokens} />
+    <blockquote data-alert={of<IAlertQuote>(props).Alert}>
+      <Show when={of<IAlertQuote>(props).Alert}>
+        {(kind) => <p data-alert-label>{alertLabel(kind())}</p>}
+      </Show>
+      <Blocks tokens={of<IAlertQuote>(props).tokens} />
     </blockquote>
   );
 }

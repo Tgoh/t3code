@@ -11,6 +11,7 @@ import {
   noteRefId,
 } from "./markdownFileTokens";
 import { prosePathParts } from "./fileLinks";
+import { alertLabel, type IAlertQuote } from "./markdownAlerts";
 import { decodeEntities } from "./markdownText";
 import {
   blockTasks,
@@ -109,6 +110,11 @@ const parser = new Marked({
             : `<span data-file-path>${escapeHtml(part.Path)}</span>`,
         )
         .join("");
+    },
+    blockquote(token) {
+      const { Alert, tokens } = token as IAlertQuote;
+      if (Alert === undefined) return false;
+      return `<blockquote data-alert="${Alert}"><p data-alert-label>${alertLabel(Alert)}</p>${this.parser.parse(tokens)}</blockquote>\n`;
     },
     // Marked's own writes `\` as `%5C`, which hides a drive path.
     link({ href, tokens }) {
