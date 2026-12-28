@@ -1075,7 +1075,6 @@ const LABS: ISettingsSection[] = [
         Description:
           "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
         Control: switchControl,
-        Applied: false,
       }),
       serverRow("workflowSkippedRunsKept", {
         Id: "workflowSkippedRunsKept",

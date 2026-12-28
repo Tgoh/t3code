@@ -265,3 +265,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the server looks for running commands on a timer. A script started in the few seconds after a command starts goes to that command's shell, as input to it, instead of to a new shell.
 - **Status:** reproduced in treflex on 2026-12-28, on Windows, about four seconds after starting `ping`. Stock follows the same flag; not tried there.
 - **Treflex:** shares it.
+
+## Workflows: switching Labs → Workflows off and on hangs it until the server restarts
+
+- **Where:** `turn` in `gate`, `apps/server/src/workflows/WorkflowRuntime.ts`.
+- **What goes wrong:** switching off replaces the engine that every caller waits for, then waits for the old engine's scope to close, which doesn't finish. The server never logs "Workflows are off", and switching on again waits behind it. The Workflows page stays on its loading rows, `t3 workflow list` never answers, and no run moves. What holds the scope open wasn't found.
+- **Status:** reproduced twice on 2026-12-28, on a Windows dev server with paused and waiting runs, in stock web, treflex and the command line. Not tried on another system or with no runs.
+- **Treflex:** shares it, as the fault is the server's.

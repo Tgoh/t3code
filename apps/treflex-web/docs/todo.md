@@ -62,7 +62,6 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 - Subagent wake no longer folds the answer, and stock's fold-retained replies: fold grouping is ours now.
 - Attachment-path stripping in question answers: comes with "Answered questions show answers".
 - Usage report timing: ported; the rest is "Usage summary caching".
-- The workflows inbox: a page of its own, below.
 
 ### Decided against, not to port or add
 
@@ -71,18 +70,22 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`).
+For Tam to pick from: cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`).
 
 ## 3. Missing features
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The other thread banners** (`apps/web/src/components/chat/ThreadActivityBanners.tsx`), in this order. The first two and the goal are lines at the end of the timeline, beside the background work line; the others sit with the message box's banners.
-  1. A subagent or side chat waiting on you, with Open approval or Open question.
-  2. An agent that doesn't respond to Stop, with Force stop.
-  3. The checkout moved off the thread's branch, with Restore branch.
-  4. The thread's goal, with Resume and Clear.
-  5. Pi extension status.
+- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox and runs are done.
+  1. Links in: a workflow step in a thread and `/workflows?…` links in Markdown open the run, an agent's thread opens beside its run, and the L key.
+  2. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
+  3. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
+  4. A run's linked issues and pull requests beside it, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
+- **The other thread banners** (`apps/web/src/components/chat/ThreadActivityBanners.tsx`), in this order. The goal is a line at the end of the timeline, beside the background work line; the others sit with the message box.
+  1. The checkout moved off the thread's branch, with Restore branch.
+  2. The thread's goal, with Resume and Clear.
+  3. Pi extension status.
+  4. A subagent's approval above its parent's message box, with Decline and Approve (`ChildThreadApprovals.tsx`).
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - Files cases not tried on a real iPhone: commenting on and quoting a file's lines (whether the keyboard opens with the card and leaves it in view, whether the iOS Copy menu covers the toolbar, whether tapping Quote or Comment keeps the selection, and tapping or dragging the line numbers and the + button), the find panel and heading links in rendered Markdown, touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, a notebook with long code cells and tables, a spreadsheet (where a touch that starts a scroll also selects the cell under it, as in stock), a long Word file or slide deck and selecting a Word file's text, an OpenDocument or rich text file, an archive's list and a database's table, an EPUB (scrolling a chapter, its links, narration, and playing a sound or video inside one), and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: Word, Excel and PowerPoint files attached to a message, and a PDF in the browser's own viewer, which the preview browser doesn't have.

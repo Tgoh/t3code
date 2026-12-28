@@ -54,7 +54,9 @@ import {
   PenLine,
   Search,
   SquarePen,
+  Workflow,
 } from "./icons";
+import { openView, workflowsOn } from "./Settings";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { openPullRequests } from "./LinkedPullRequests";
 import { openLinkDialog } from "./LinkPullRequestDialog";
@@ -100,6 +102,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   rename: () => <PenLine class={ITEM_ICON_CLASS} />,
   link: () => <Link2 class={ITEM_ICON_CLASS} />,
   subagents: () => <Bot class={ITEM_ICON_CLASS} />,
+  workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
 };
 
 const NEW_THREAD_IN = "action:new-thread-in";
@@ -111,6 +114,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const environmentActiveProjects = useSelect(activeProjects, environment);
   const environmentProjectSort = useSelect(projectSort, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const environmentWorkflowsOn = useSelect(workflowsOn, environment);
   const environmentSubagentsHost = useSelect(subagentsHost, environment);
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
@@ -292,6 +296,23 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         Title: "Show subagents",
         SearchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
         Icon: "subagents",
+      });
+    }
+    if (environmentWorkflowsOn() === true) {
+      run("action:workflows", () =>
+        dispatch(openView, environment, {
+          Kind: "workflows",
+          Queue: false,
+          Run: null,
+          Detail: false,
+          Env: null,
+        }),
+      );
+      items.push({
+        Value: "action:workflows",
+        Title: "Open workflows",
+        SearchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
+        Icon: "workflows",
       });
     }
     run("action:search-threads", () => navigation.focusSearch());

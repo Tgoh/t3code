@@ -6,7 +6,6 @@ import {
   EnvironmentId,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
-  type SessionGrantInput,
   sessionGrantsScope,
   ThreadId,
 } from "@t3tools/contracts";
@@ -157,6 +156,7 @@ import {
   followDiagnostics,
   followMaintenance,
   followUsageScan,
+  followWorkflows,
   openView,
   showView,
   syncAddress,
@@ -244,6 +244,8 @@ import {
   Files,
 } from "./ThreadSession";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
+import type { IWorkflowsPage } from "./WorkflowsPage";
+import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -268,7 +270,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
   /** The server's hostname as this client reaches it, which says whether they share a machine. */
   Hostname: string;
   /** What this client's session may do here, as the server answered at load. */
-  Session: SessionGrantInput;
+  Session: IEnvironmentSession;
   Replica: IReplica;
   Local: ISelection & {
     ThreadSessions: Record<string, IThreadSession>;
@@ -290,6 +292,9 @@ export interface IEnvironment extends Entity<IEnvironment> {
     ScheduledTasksPage: IScheduledTasksPage | null;
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
+    WorkflowsPage: IWorkflowsPage | null;
+    /** Unsent reasons for answers to workflow questions, by question. */
+    WorkflowReasons: Record<string, string>;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -309,7 +314,7 @@ export function* newEnvironment(
   fileAttachmentLimit: number | null,
   uploadRoute: IndirectUploadRoute | null,
   hostname: string,
-  session: SessionGrantInput,
+  session: IEnvironmentSession,
 ): ActionGenerator<IEnvironment> {
   const shell = yield* entity<IShell>(getDefaultShell(environmentId));
   const replica = yield* entity<IReplica>({
@@ -353,6 +358,8 @@ export function* newEnvironment(
     ScheduledTasksPage: null,
     AccessPage: null,
     DevicesPage: null,
+    WorkflowsPage: null,
+    WorkflowReasons: {},
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
@@ -1899,6 +1906,7 @@ export const Config = action(function* Config(
     applyConfigEvent(draft, message.Item);
     yield* followUsageScan(draft);
     const item = message.Item;
+    yield* followWorkflows(draft);
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);

@@ -62,7 +62,6 @@ import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
-import { BackgroundWork } from "./BackgroundWorkLines";
 import { SidePaneHeader } from "./SidePaneHeader";
 import { subagentsTab } from "./subagentsOverview";
 import { SubagentsPanel } from "./SubagentsPanel";
@@ -72,6 +71,7 @@ import { closeTerminal, openTerminal } from "./Terminal";
 import { TerminalPanel, TerminalTab, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
+import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
   type IThreadSession,
   closeSurfaces,
@@ -860,7 +860,7 @@ const ThreadConversationBody = (
               <For each={threadPendingApprovalIds()}>
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
-              <BackgroundWork />
+              <ThreadNow />
             </div>
             <Show when={threadThreadLoadError()}>
               {(error) => (

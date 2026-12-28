@@ -26,7 +26,8 @@ export type IPaletteIcon =
   | "focus"
   | "rename"
   | "link"
-  | "subagents";
+  | "subagents"
+  | "workflows";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */

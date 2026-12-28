@@ -115,7 +115,7 @@ export interface IOpenThread extends Entity<IOpenThread> {
   ContextHandoffs: Record<string, IWireProjection["contextHandoffs"][number]>;
   ContextTransfers: Record<string, IWireProjection["contextTransfers"][number]>;
   TurnItems: Record<string, IWireTurnItem>;
-  /** Items asking a request that the last snapshot sent outside its window, so without a row. */
+  /** Items asking a request or a Stop that the last snapshot sent outside its window, so without a row. */
   RowlessRequestItemIds: string[];
   InheritedItems: Record<string, IWireTurnItem>;
   Timeline: string[];
@@ -236,6 +236,10 @@ function removeRow(draft: IOpenThread, id: string): void {
   delete draft.Rows[id];
   delete draft.InheritedItems[id];
 }
+
+/** A Stop, or what came of one. */
+export const isInterrupt = (item: IWireTurnItem): boolean =>
+  item.type === "run_interrupt_request" || item.type === "run_interrupt_result";
 
 const UNFINISHED_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
@@ -510,7 +514,7 @@ function applySnapshot(
   reconcile(draft.ContextTransfers, byId(projection.contextTransfers));
   reconcile(draft.TurnItems, turnItems);
   draft.RowlessRequestItemIds = Object.values(turnItems)
-    .filter((held) => "requestId" in held && rows[held.id] === undefined)
+    .filter((held) => ("requestId" in held || isInterrupt(held)) && rows[held.id] === undefined)
     .map((held) => held.id);
   reconcile(draft.InheritedItems, inherited);
   reconcile(draft.Rows, rows);

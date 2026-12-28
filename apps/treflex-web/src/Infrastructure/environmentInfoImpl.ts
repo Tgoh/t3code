@@ -30,6 +30,7 @@ async function readInfo() {
     Hostname: location.hostname,
     Session: {
       authenticated: session.authenticated === true,
+      sessionId: session.sessionId,
       scopes: session.scopes,
       permissions: session.permissions,
       auth: { serverUpdateScope: session.auth?.serverUpdateScope },
