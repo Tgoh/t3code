@@ -105,6 +105,8 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   StackRead: "pending" | "read" | "failed";
   /** What the host is doing to the whole stack, until it answers. */
   StackActing: IStackAction | null;
+  /** Which control is having the pull request checked out for a new thread, until that's done. */
+  Handoff: string | null;
   /** The repository's default branch, as its checkout names it. */
   DefaultBranch: string | null;
   Written: IPullRequestDraft;
@@ -165,6 +167,7 @@ export const getDefaultPullRequestPanel = (
   Stack: null,
   StackRead: "pending",
   StackActing: null,
+  Handoff: null,
   DefaultBranch: null,
   Written: { Comment: "", Review: "" },
   Composer: null,

@@ -389,17 +389,19 @@ export function ReviewerAvatar(props: { reviewer: IReviewer }) {
 
 export function LabelChip(props: {
   label: Pick<PullRequestLabel, "name" | "color" | "description">;
+  /** Inside a list's row: smaller, and no stop of its own for the keyboard. */
+  inRow?: boolean;
   /** After the name. */
   children?: JSX.Element;
 }) {
   const color = () => pullRequestLabelColor(props.label.color);
   return (
     <Badge
-      size="default"
+      size={props.inRow ? "sm" : "default"}
       variant={color() ? "label" : "secondary"}
-      class="max-w-48 min-w-0 shrink justify-start"
+      class={`min-w-0 shrink! justify-start ${props.inRow ? "max-w-40" : "max-w-48"}`}
       style={{ "--label": color() || undefined }}
-      tabindex={props.label.description ? 0 : undefined}
+      tabindex={props.label.description && !props.inRow ? 0 : undefined}
       data-tip={props.label.description || undefined}
     >
       <span class="truncate" dir={textDirection(props.label.name)}>

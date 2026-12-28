@@ -16,11 +16,14 @@ import {
   ArrowLeft,
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
   CircleDot,
   Copy,
   Ellipsis,
   ExternalLink,
   FileDiff,
+  FolderGit2,
+  GitBranch,
   GitCommitHorizontal,
   Hammer,
   Layers,
@@ -56,7 +59,7 @@ import {
 import { PullRequestComposer } from "./PullRequestComposer";
 import { reviewersOf } from "./pullRequestConversation";
 import { PullRequestEditButton } from "./PullRequestField";
-import { askTask, explainTask, type IPullRequestTask } from "./pullRequestHandoffs";
+import { askTask, explainTask } from "./pullRequestHandoffs";
 import {
   ActorLabel,
   changeRequestTerms,
@@ -73,15 +76,17 @@ import {
 } from "./pullRequestLook";
 import { hostMarkdown } from "./pullRequestMarkdown";
 import {
+  type IPullRequestWork,
   lastScroll,
   PullRequestPage,
   RelativeTime,
   scrollName,
-  usePullRequestThread,
+  type usePullRequestThread,
+  usePullRequestWork,
 } from "./PullRequestParts";
 import { withUnsaved } from "./pullRequestRules";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
-import { addPullRequestTask, fixFindings, QUESTION_ADDED } from "./PullRequestTasks";
+import { QUESTION_ADDED } from "./PullRequestTasks";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
 import ThreadSession, { type IThreadSession } from "./ThreadSession";
@@ -279,22 +284,16 @@ function ThreadLinkItem(props: {
   );
 }
 
-/** What can be asked of the thread's agent about the pull request. */
-function TaskMenuItems(props: {
-  session: NonNullable<ReturnType<typeof usePullRequestThread>>;
-  panel: IPullRequestPanel;
-  detail: PullRequestDetail;
-}) {
-  const dispatch = useDispatch();
-  const fixing = useInFlight(fixFindings, () => props.session);
+/** What can be asked of an agent about the pull request. */
+function TaskMenuItems(props: { work: IPullRequestWork; detail: PullRequestDetail }) {
   const terms = () => changeRequestTerms(props.detail.url);
-  const add = (...task: [IPullRequestTask, string]) =>
-    void dispatch(addPullRequestTask, props.session, ...task);
+  const busy = () => props.work.running() !== null;
   return (
     <>
       <MenuItem
+        disabled={busy()}
         onClick={() =>
-          add(
+          props.work.ask(
             askTask(props.detail),
             `The ${terms().singular} is in the composer. Type your question, then send.`,
           )
@@ -304,11 +303,16 @@ function TaskMenuItems(props: {
         <span class="flex min-w-0 flex-col">
           <span>Ask a question</span>
           <span class="text-xs text-muted-foreground">
-            {`Adds the ${terms().singular} to this thread's composer.`}
+            {props.work.session === null
+              ? `Opens a thread that knows which ${terms().singular} you mean.`
+              : `Adds the ${terms().singular} to this thread's composer.`}
           </span>
         </span>
       </MenuItem>
-      <MenuItem onClick={() => add(explainTask(props.detail), QUESTION_ADDED)}>
+      <MenuItem
+        disabled={busy()}
+        onClick={() => props.work.ask(explainTask(props.detail), QUESTION_ADDED)}
+      >
         <BookOpen class="mt-1 size-3.5 shrink-0 self-start" />
         <span class="flex min-w-0 flex-col">
           <span>{`Explain this ${terms().shortLabel}`}</span>
@@ -317,13 +321,74 @@ function TaskMenuItems(props: {
           </span>
         </span>
       </MenuItem>
-      <MenuItem
-        disabled={fixing()}
-        onClick={() => void dispatch(fixFindings, props.session, props.panel.$Id)}
-      >
+      <MenuItem disabled={busy() || !props.work.canFix()} onClick={() => props.work.fixAll()}>
         <Hammer class="size-3.5" />
-        {fixing() ? "Preparing..." : "Fix findings in this thread"}
+        {props.work.running() === "findings"
+          ? "Preparing..."
+          : `Fix findings in ${props.work.session === null ? "a" : "this"} thread`}
       </MenuItem>
+    </>
+  );
+}
+
+const CHECKOUTS = [
+  {
+    Mode: "worktree",
+    Icon: GitBranch,
+    Label: "In a separate worktree",
+    About: "Its own folder and thread. Nothing you have open moves.",
+  },
+  {
+    Mode: "local",
+    Icon: FolderGit2,
+    Label: "In this repository",
+    About: "Switches the branch you are working in.",
+  },
+] as const;
+
+function CheckoutMenu(props: { work: IPullRequestWork; detail: PullRequestDetail }) {
+  const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
+  const text = () => (props.work.running() === "checkout" ? "Checking out..." : "Check out");
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="outline"
+        aria-label={text()}
+        aria-haspopup="menu"
+        aria-expanded={anchor() === null ? "false" : "true"}
+        data-tip={`Check out this ${changeRequestTerms(props.detail.url).singular}`}
+        disabled={props.work.running() !== null || !props.work.canCheckOut("local")}
+        onClick={(event) => setAnchor(event.currentTarget as HTMLElement)}
+        onKeyDown={(event) => {
+          const trigger = event.currentTarget as HTMLElement;
+          openMenuFromKeys(event, () => setAnchor(trigger));
+        }}
+      >
+        <GitBranch aria-hidden="true" class="size-3.5" />
+        <span class="@max-[35rem]/pr-header:hidden">{text()}</span>
+        <ChevronDown aria-hidden="true" class="size-3.5 text-muted-foreground" />
+      </Button>
+      <Presence when={anchor()}>
+        {(held) => (
+          <MenuPopup anchor={held()} align="end" onClose={() => setAnchor(null)}>
+            <For each={CHECKOUTS}>
+              {({ Mode, Icon, Label, About }) => (
+                <MenuItem
+                  disabled={!props.work.canCheckOut(Mode)}
+                  onClick={() => props.work.checkOut(Mode)}
+                >
+                  <Icon class="mt-1 size-3.5 shrink-0 self-start" />
+                  <span class="flex min-w-0 flex-col">
+                    <span>{Label}</span>
+                    <span class="text-xs text-muted-foreground">{About}</span>
+                  </span>
+                </MenuItem>
+              )}
+            </For>
+          </MenuPopup>
+        )}
+      </Presence>
     </>
   );
 }
@@ -336,11 +401,16 @@ function MoreMenu(props: {
   const dispatch = useDispatch();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const [deleting, setDeleting] = createSignal(false);
-  const session = usePullRequestThread();
+  const work = usePullRequestWork(
+    () => props.panel,
+    () => props.detail,
+  );
+  const { session } = work;
   const loading = useInFlight(loadPullRequest, () => props.panel);
   const terms = () => changeRequestTerms(props.detail.url).singular;
   return (
     <>
+      {session === null && <CheckoutMenu work={work} detail={props.detail} />}
       <Button
         size="icon-xs"
         variant="ghost"
@@ -366,9 +436,7 @@ function MoreMenu(props: {
               <RefreshCw class="size-3.5" />
               Refresh
             </MenuItem>
-            {session !== null && (
-              <TaskMenuItems session={session} panel={props.panel} detail={props.detail} />
-            )}
+            <TaskMenuItems work={work} detail={props.detail} />
             <MenuSeparator />
             <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
             <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>

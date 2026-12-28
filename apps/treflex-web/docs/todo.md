@@ -75,7 +75,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Pull requests.** What remains, each piece able to go live alone:
-  - The Pull requests page, its footer button and command palette entry, saved views, and the "Check out" menu. With it, asking about or fixing a pull request that's shown outside a thread, which opens a thread for it (`startHandoff` and `startAsk` in `PullRequestDetailPanel.tsx`), and opening another layer of its stack there.
   - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
   - The Code, Guide and Artifacts tabs, on the diff panel. With Code, replying to a review thread, commenting on lines in a review, and links to a file, line or commit open here too.
 - **Issues** (`apps/web/src/components/issue`). What remains:

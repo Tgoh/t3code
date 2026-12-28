@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import { implementation, type ResourceImplementation } from "treflex";
 
 import { errorText } from "../errorText";
-import { inEnvironment } from "./commandsImpl";
+import { inEnvironment, onceConnected } from "./commandsImpl";
 import { followLive } from "./followItems";
 import {
   actOnPullRequestEffect,
@@ -84,7 +84,7 @@ export const pullRequestImplementations = [
   ),
   implementation(pullRequestDetailEffect, async (input) => {
     try {
-      return await inEnvironment(
+      return await onceConnected(
         input.EnvironmentId,
         request(WS_METHODS.pullRequestsDetail, { ...refOf(input.Reference), allowStale: false }),
       );
@@ -100,13 +100,13 @@ export const pullRequestImplementations = [
     ),
   ),
   implementation(pullRequestActivityEffect, (input) =>
-    inEnvironment(
+    onceConnected(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsActivity, refOf(input.Reference)),
     ),
   ),
   implementation(pullRequestStackEffect, (input) =>
-    inEnvironment(
+    onceConnected(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsStack, refOf(input.Reference)),
     ),

@@ -574,8 +574,13 @@ function PageBody(): JSX.Element {
   );
 }
 
-export const PullRequestsView = (props: { state: IPullsPage }) => (
-  <PullRequestsPage value={props.state}>
-    <PageBody />
-  </PullRequestsPage>
-);
+export const PullRequestsView = (props: { state: IPullsPage }) => {
+  const environment = useEntity(useProvider(Environment));
+  return (
+    <Shell value={environment().Replica.Shell}>
+      <PullRequestsPage value={props.state}>
+        <PageBody />
+      </PullRequestsPage>
+    </Shell>
+  );
+};

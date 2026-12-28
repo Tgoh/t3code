@@ -1,6 +1,6 @@
 import Environment from "./Environment";
 import { HostPressureWarning } from "./HostPressureWarning";
-import { Settings } from "./icons";
+import { GitPullRequestArrow, Settings } from "./icons";
 import { ProviderUpdatePill, UpdateProvidersButton } from "./ProviderUpdateViews";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import {
@@ -40,6 +40,21 @@ export function SidebarFooter() {
             }}
           >
             <Settings />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <SidebarMenuItem class="shrink-0">
+          <SidebarMenuButton
+            size="icon"
+            isActive={environmentState().Local.View?.Kind === "pulls"}
+            aria-current={environmentState().Local.View?.Kind === "pulls" ? "page" : undefined}
+            aria-label="Pull requests"
+            data-tip="Pull requests"
+            onClick={() => {
+              sidebar.setOpen(false);
+              void dispatch(openView, environment, { Kind: "pulls", Selected: null });
+            }}
+          >
+            <GitPullRequestArrow />
           </SidebarMenuButton>
         </SidebarMenuItem>
         <ThreadUndoNotice />
