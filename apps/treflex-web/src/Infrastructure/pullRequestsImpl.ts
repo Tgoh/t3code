@@ -235,7 +235,7 @@ const RETURN_EVERY_MS = 10_000;
 const INTERACTIONS = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
 
 export const pullRequestChanges: ResourceImplementation<"pullRequestChanges"> = (params, r) => {
-  const reference = refOf(params.Reference);
+  const reference = params.Reference && refOf(params.Reference);
   let interactedAt = Date.now();
   let readAllAt = interactedAt;
   const readAll = () => {
@@ -272,7 +272,8 @@ export const pullRequestChanges: ResourceImplementation<"pullRequestChanges"> = 
         if (next === log) return;
         log = next;
         const event = next.events.at(-1);
-        if (event !== undefined && pullRequestRefreshMatchesRef(event, reference)) readAll();
+        if (event === undefined) return;
+        if (reference === null || pullRequestRefreshMatchesRef(event, reference)) readAll();
       }),
   );
 };

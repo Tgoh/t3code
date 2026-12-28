@@ -1,10 +1,14 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
+import type { IPullRequestReference } from "./pullRequests";
+
 /** A page over the thread view; the thread stays in the address underneath it. */
 export type IAddressView =
   | { Kind: "settings"; Page: string }
   | { Kind: "usage" }
+  /** The Pull requests page, and the pull request shown beside its list. */
+  | { Kind: "pulls"; Selected: IPullRequestReference | null }
   | {
       Kind: "workflows";
       /** Needs you, rather than All runs. */
@@ -24,6 +28,7 @@ export type IAddressView =
       File: string | null;
     };
 
+export type IPullsView = Extract<IAddressView, { Kind: "pulls" }>;
 export type IWorkflowsView = Extract<IAddressView, { Kind: "workflows" }>;
 
 /** The Workflows page on all runs, or on what `more` says. */
@@ -94,10 +99,21 @@ const shortParam = (value: string | null) => {
   return held === "" ? null : held;
 };
 
+function selectedPull(params: URLSearchParams): IPullRequestReference | null {
+  const [project, host, repository] = ["project", "host", "repository"].map((key) =>
+    shortParam(params.get(key)),
+  );
+  const number = Number(params.get("number"));
+  return project && host && repository && Number.isSafeInteger(number) && number > 0
+    ? { ProjectId: project, Host: host, Repository: repository, Number: number }
+    : null;
+}
+
 const viewOf = (params: URLSearchParams): IAddressView | null => {
   const page = params.get("settings");
   if (page !== null) return { Kind: "settings", Page: page };
   if (params.has("usage")) return { Kind: "usage" };
+  if (params.has("pulls")) return { Kind: "pulls", Selected: selectedPull(params) };
   if (!params.has("workflows")) return null;
   const queue = params.get("workflows") === "queue";
   const run = shortParam(params.get("run"));
@@ -131,6 +147,11 @@ const readAddress = (): IAddress => {
 const VIEW_KEYS = [
   "settings",
   "usage",
+  "pulls",
+  "project",
+  "host",
+  "repository",
+  "number",
   "workflows",
   "run",
   "detail",
@@ -144,7 +165,14 @@ const VIEW_KEYS = [
 function writeView(params: URLSearchParams, view: IAddressView) {
   if (view.Kind === "settings") params.set("settings", view.Page);
   else if (view.Kind === "usage") params.set("usage", "");
-  else {
+  else if (view.Kind === "pulls") {
+    params.set("pulls", "");
+    if (view.Selected === null) return;
+    params.set("project", view.Selected.ProjectId);
+    params.set("host", view.Selected.Host);
+    params.set("repository", view.Selected.Repository);
+    params.set("number", String(view.Selected.Number));
+  } else {
     params.set("workflows", view.Queue ? "queue" : "");
     if (view.Run !== null) params.set("run", view.Run);
     if (view.Detail) params.set("detail", "run");

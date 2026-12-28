@@ -130,7 +130,8 @@ declare module "treflex" {
      * comes back to the window, `checks` once a while as they use the app.
      */
     pullRequestChanges: {
-      params: IPullRequestRead;
+      /** A null `Reference` is for every pull request. */
+      params: { EnvironmentId: string; Reference: IPullRequestReference | null };
       message: { Read: "all" | "checks" };
     };
   }
