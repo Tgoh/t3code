@@ -76,6 +76,7 @@ import {
   lastScroll,
   PullRequestPage,
   RelativeTime,
+  scrollName,
   usePullRequestThread,
 } from "./PullRequestParts";
 import { withUnsaved } from "./pullRequestRules";
@@ -962,12 +963,12 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
   const standing = usePullRequestStanding(props);
   const tab = () => props.panel.Tab;
   const foldKey = (of: IPullRequestTab) => `${props.panel.$Id}:${of}`;
+  const scrolled = (name: string) => lastScroll(scrollName(props.panel, name)) > 0;
   const [folds, setFolds] = createSignal(
     untrack(() => ({
-      summary: foldedTabs.has(foldKey("summary")) && lastScroll(props.panel, "summary") > 0,
+      summary: foldedTabs.has(foldKey("summary")) && scrolled("summary"),
       timeline:
-        foldedTabs.has(foldKey("timeline")) &&
-        lastScroll(props.panel, `timeline:${props.panel.TimelineOrder}`) > 0,
+        foldedTabs.has(foldKey("timeline")) && scrolled(`timeline:${props.panel.TimelineOrder}`),
     })),
   );
   const folded = () => folds()[tab()];

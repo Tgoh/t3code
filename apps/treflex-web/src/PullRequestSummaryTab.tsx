@@ -4,15 +4,13 @@ import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-re
 import type { PullRequestComment } from "@t3tools/contracts";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
-import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
 import {
   ArrowDownUp,
   ChevronDown,
-  ChevronRight,
   Hammer,
   ListFilter,
   MessageSquarePlus,
@@ -54,8 +52,11 @@ import {
 import { commentPreview } from "./pullRequestMarkdown";
 import {
   ActivityUnavailable,
+  MetaRow,
   MoreReplies,
   RelativeTime,
+  scrollName,
+  Section,
   TabScroller,
   useFullTime,
   usePage,
@@ -74,6 +75,16 @@ import {
 import { Presence } from "./ui/Presence";
 import { Skeleton } from "./ui/Skeleton";
 import { WorkflowRunsAbout } from "./WorkflowRunsAbout";
+
+/** Whether a part of the tab is open, as the panel keeps it under `name`. */
+function useOpened(name: () => string, byDefault: boolean) {
+  const { panel } = usePage();
+  const dispatch = useDispatch();
+  return {
+    open: () => panel().Opened[name()] ?? byDefault,
+    setOpen: (open: boolean) => void dispatch(setSectionOpen, panel().$Id, name(), open),
+  };
+}
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -154,7 +165,8 @@ function AddToChatButton(props: { item: IConversationItem }) {
 
 /** A comment's text with its Edit button, or its editor. */
 function EditableBody(props: { comment: PullRequestComment; class: string }) {
-  const { panel, host } = usePage();
+  const { host } = usePage();
+  const full = useOpened(() => `full:${props.comment.id}`, false);
   const edit = useCommentEdit(() => props.comment);
   const body = () => visibleBody(props.comment.body);
   return (
@@ -164,7 +176,12 @@ function EditableBody(props: { comment: PullRequestComment; class: string }) {
           <div class="min-w-0 flex-1">
             <Show when={body()}>
               {(text) => (
-                <CommentBody panel={panel()} id={props.comment.id} text={text()} host={host} />
+                <CommentBody
+                  text={text()}
+                  host={host}
+                  expanded={full.open()}
+                  onExpandedChange={full.setOpen}
+                />
               )}
             </Show>
           </div>
@@ -349,79 +366,6 @@ function Conversation(props: { item: IConversationItem }) {
   );
 }
 
-function MetaRow(props: { icon: JSX.Element; label: string; children: JSX.Element }) {
-  return (
-    <div class="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
-      <span class="flex items-center gap-1.5 text-muted-foreground">
-        {props.icon}
-        {props.label}
-      </span>
-      <span class="min-w-0 text-foreground">{props.children}</span>
-    </div>
-  );
-}
-
-const STICKY_TOLERANCE = 1;
-
-function Section(props: {
-  title: string;
-  name: string;
-  defaultOpen?: boolean;
-  actions?: JSX.Element;
-  children: JSX.Element;
-}) {
-  const { panel } = usePage();
-  const dispatch = useDispatch();
-  const open = () => panel().Opened[props.name] ?? props.defaultOpen !== false;
-  let section: HTMLElement | undefined;
-  let heading: HTMLElement | undefined;
-  const setOpen = (next: boolean) => {
-    const scroller = section?.parentElement;
-    if (!next && section && heading && scroller) {
-      const top = scroller.getBoundingClientRect().top;
-      const sectionTop = section.getBoundingClientRect().top;
-      // Folding a section read from its middle leaves its heading where it was stuck.
-      if (sectionTop < top && heading.getBoundingClientRect().top <= top + STICKY_TOLERANCE)
-        scroller.scrollTop = Math.max(0, scroller.scrollTop + sectionTop - top);
-    }
-    void dispatch(
-      setSectionOpen,
-      panel().$Id,
-      untrack(() => props.name),
-      next,
-    );
-  };
-  return (
-    <section
-      ref={(element) => {
-        section = element;
-      }}
-      aria-label={props.title}
-    >
-      <Collapsible open={open()} onOpenChange={setOpen}>
-        <div
-          ref={(element) => {
-            heading = element;
-          }}
-          class="sticky top-0 z-10 flex w-full items-center bg-background pr-4"
-        >
-          <CollapsibleTrigger class="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
-            <span>{props.title}</span>
-            <ChevronRight
-              aria-hidden="true"
-              class={`size-3.5 text-muted-foreground/60 transition-transform ${open() ? "rotate-90" : ""}`}
-            />
-          </CollapsibleTrigger>
-          {props.actions}
-        </div>
-        <CollapsiblePanel>
-          <div class="px-4 pb-4">{props.children}</div>
-        </CollapsiblePanel>
-      </Collapsible>
-    </section>
-  );
-}
-
 function Checks() {
   const { panel, detail, fix } = usePage();
   const dispatch = useDispatch();
@@ -593,6 +537,7 @@ function Comments() {
       </Button>
     </Show>
   );
+  const section = useOpened(() => "comments", true);
   const title = () => {
     const { Activity, ActivityError } = panel();
     if (Activity !== null) return `Comments (${Activity.commentCount})`;
@@ -600,8 +545,9 @@ function Comments() {
   };
   return (
     <Section
-      name="comments"
       title={title()}
+      open={section.open()}
+      onOpenChange={section.setOpen}
       actions={
         <div class="flex shrink-0 items-center gap-1">
           <FilterMenu hidden={hidden()} />
@@ -745,8 +691,10 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
     const { Activity } = panel();
     return reviewersOf(Activity?.reviewers ?? detail().reviewers, Activity);
   });
+  const description = useOpened(() => "description", true);
+  const checks = useOpened(() => "checks", false);
   return (
-    <TabScroller name="summary" onScroll={props.onScroll}>
+    <TabScroller name={scrollName(panel(), "summary")} onScroll={props.onScroll}>
       <section class="space-y-2 px-4 pt-2.5 pb-1">
         <MetaRow icon={<Users class="size-3.5" />} label="Reviewers">
           <span class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -799,10 +747,10 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
         </Show>
         <WorkflowRunsAbout reference={panel().Reference} url={detail().url} />
       </section>
-      <Section name="description" title="Description">
+      <Section title="Description" open={description.open()} onOpenChange={description.setOpen}>
         <Description />
       </Section>
-      <Section name="checks" title="Checks" defaultOpen={false}>
+      <Section title="Checks" open={checks.open()} onOpenChange={checks.setOpen}>
         <Checks />
       </Section>
       <Comments />

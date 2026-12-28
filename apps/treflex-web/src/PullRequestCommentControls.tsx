@@ -5,22 +5,15 @@ import {
   canEditPullRequestComment,
   canResolvePullRequestThread,
 } from "@t3tools/client-runtime/pull-request-editing";
-import {
-  canReactPullRequestComment,
-  PULL_REQUEST_REACTION_ORDER,
-  pullRequestReactionEmoji,
-  pullRequestReactionName,
-  pullRequestReactionTooltip,
-} from "@t3tools/client-runtime/pull-request-reactions";
-import type { PullRequestComment, PullRequestReactionContent } from "@t3tools/contracts";
+import { canReactPullRequestComment } from "@t3tools/client-runtime/pull-request-reactions";
+import type { PullRequestComment } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import { useDispatch } from "treflex-solid";
 
-import { SmilePlus } from "./icons";
 import type { IThreadItem } from "./pullRequestConversation";
 import { PullRequestEditButton, PullRequestEditor } from "./PullRequestField";
-import { usePage } from "./PullRequestParts";
+import { ReactionBar, usePage } from "./PullRequestParts";
 import { shownReactions } from "./pullRequestRules";
 import {
   cancelEdit,
@@ -31,92 +24,23 @@ import {
   saveComment,
 } from "./PullRequestWriting";
 import { Button } from "./ui/Button";
-import { PopoverPopup } from "./ui/Popover";
-import { Presence } from "./ui/Presence";
 
-const PILL =
-  "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
-
-/** A comment's reactions, which toggle, and a picker for the rest. */
+/** A comment's reactions, with the viewer's presses that haven't been answered yet. */
 export function Reactions(props: { comment: PullRequestComment }) {
   const { panel, detail, allowed } = usePage();
   const dispatch = useDispatch();
-  const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const shown = createMemo(() =>
     shownReactions(props.comment.reactions ?? [], panel().Reacting[props.comment.id]),
   );
-  const reacts = () => allowed() && canReactPullRequestComment(detail(), props.comment);
-  const reacted = (content: PullRequestReactionContent) =>
-    shown().find((reaction) => reaction.content === content)?.viewerHasReacted === true;
-  const toggle = (content: PullRequestReactionContent) =>
-    void dispatch(reactToComment, panel().$Id, props.comment.id, content, !reacted(content));
   return (
-    <Show when={shown().length > 0 || reacts()}>
-      <span class="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
-        <For each={shown()} keyed={(reaction) => reaction.content}>
-          {(reaction) => (
-            <button
-              type="button"
-              aria-pressed={reaction().viewerHasReacted ? "true" : "false"}
-              aria-label={`${pullRequestReactionName(reaction().content)}, ${reaction().count}`}
-              data-tip={pullRequestReactionTooltip(reaction())}
-              disabled={!reacts()}
-              class={`${PILL} ${
-                reaction().viewerHasReacted
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border/70 bg-muted/40 text-muted-foreground"
-              } ${reacts() ? "cursor-pointer hover:border-primary/60" : "cursor-default"}`}
-              onClick={() => toggle(reaction().content)}
-            >
-              <span aria-hidden="true">{pullRequestReactionEmoji(reaction().content)}</span>
-              <span class="tabular-nums">{reaction().count}</span>
-            </button>
-          )}
-        </For>
-        <Show when={reacts()}>
-          <button
-            type="button"
-            aria-label="Add a reaction"
-            aria-haspopup="dialog"
-            class="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/70 px-1.5 text-xs text-muted-foreground outline-none transition-colors hover:border-primary/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            onClick={(event) => setAnchor(event.currentTarget)}
-          >
-            <SmilePlus aria-hidden="true" class="size-3.5" />
-          </button>
-          <Presence when={anchor()}>
-            {(held) => (
-              <PopoverPopup
-                anchor={held()}
-                align="start"
-                side="top"
-                padding="compact"
-                label="Reactions"
-                onClose={() => setAnchor(null)}
-              >
-                <div class="flex items-center gap-0.5">
-                  <For each={PULL_REQUEST_REACTION_ORDER}>
-                    {(content) => (
-                      <button
-                        type="button"
-                        aria-pressed={reacted(content) ? "true" : "false"}
-                        aria-label={pullRequestReactionName(content)}
-                        class={`flex size-7 cursor-pointer items-center justify-center rounded-md text-base outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${reacted(content) ? "bg-primary/10" : ""}`}
-                        onClick={() => {
-                          setAnchor(null);
-                          toggle(content);
-                        }}
-                      >
-                        <span aria-hidden="true">{pullRequestReactionEmoji(content)}</span>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </PopoverPopup>
-            )}
-          </Presence>
-        </Show>
-      </span>
-    </Show>
+    <ReactionBar
+      class="ml-auto justify-end"
+      reactions={shown()}
+      allowed={allowed() && canReactPullRequestComment(detail(), props.comment)}
+      onToggle={(content, reacted) =>
+        void dispatch(reactToComment, panel().$Id, props.comment.id, content, reacted)
+      }
+    />
   );
 }
 

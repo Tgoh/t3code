@@ -61,7 +61,7 @@ const Loading = () => (
 );
 
 /** A searchable list to pick several from. Nothing is sent until it closes. */
-function CandidatePicker<T>(props: {
+export function CandidatePicker<T>(props: {
   icon: typeof Tag;
   label: string;
   /** Why the host wouldn't take a change, or null when it would. */

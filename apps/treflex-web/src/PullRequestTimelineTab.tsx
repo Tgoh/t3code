@@ -50,6 +50,7 @@ import {
   lastScroll,
   MoreReplies,
   RelativeTime,
+  scrollName,
   TabScroller,
   usePage,
 } from "./PullRequestParts";
@@ -543,11 +544,11 @@ function Rows(props: { onScroll: (scroller: HTMLElement) => void }) {
     timelineRows(timelineEvents(detail(), activity(), order()), order()),
   );
   const newestCommit = createMemo(() => newestPullRequestCommitTime(activity().commits));
-  const name = () => `timeline:${order()}`;
+  const name = () => scrollName(panel(), `timeline:${order()}`);
   // A pull request can have thousands of events, so they're added as they come near. Coming back
   // to a place far down starts with all of them: how many reach it isn't known.
   const [limit, setLimit] = createSignal(
-    untrack(() => (lastScroll(panel(), name()) > 0 ? Number.MAX_SAFE_INTEGER : ROWS)),
+    untrack(() => (lastScroll(name()) > 0 ? Number.MAX_SAFE_INTEGER : ROWS)),
   );
   return (
     <TabScroller name={name()} class="scrollbar-gutter-both px-4" onScroll={props.onScroll}>
