@@ -128,6 +128,7 @@ import {
   displayText,
   fromItem,
   fromMessage,
+  guestName,
   type IMessageFold,
   messageFold,
   isSound,
@@ -153,14 +154,16 @@ import { ToolIcon } from "./ToolIcon";
 import { VoicePlayer } from "./VoicePlayer";
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { openToolDiff, openTurnDiff, selectThread } from "./Environment";
-import { timestampFormat } from "./Settings";
+import { openView, timestampFormat } from "./Settings";
+import { useTaskTitle } from "./TaskTitles";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
 
 const ERROR_TEXT =
   "m-0 ml-7 max-h-64 overflow-auto py-1 font-sans text-[14px] leading-[1.625] wrap-anywhere whitespace-pre-wrap text-[color-mix(in_srgb,var(--foreground)_80%,transparent)]";
 
-const BUBBLE = "min-w-0 max-w-[80%] rounded-2xl bg-message";
+const BUBBLE_SHAPE = "min-w-0 max-w-[80%] rounded-2xl";
+const BUBBLE = `${BUBBLE_SHAPE} bg-message`;
 
 const NOTE = "m-0 mr-1 flex items-center gap-1 text-[12px] text-muted-foreground [&_svg]:size-3";
 
@@ -741,10 +744,12 @@ function FoldIcon(props: { kind: IMessageFold["Kind"] }) {
 }
 
 function FoldSummary(props: { fold: IMessageFold }) {
+  const taskTitle = useTaskTitle(() => props.fold.TaskId);
+  const summary = () => taskTitle() ?? props.fold.Summary;
   return (
     <>
-      <span class="min-w-0 flex-1 truncate" dir={textDirection(props.fold.Summary)}>
-        {props.fold.Summary.normalize("NFC")}
+      <span class="min-w-0 flex-1 truncate" dir={textDirection(summary())}>
+        {summary().normalize("NFC")}
       </span>
       <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-aria-expanded/toggle:rotate-180" />
     </>
@@ -818,6 +823,31 @@ export function FoldHeader(props: IFoldHeaderProps) {
   );
 }
 
+function GuestName(props: { name: string }) {
+  return (
+    <p class="m-0 me-1 text-2xs text-guest-foreground">
+      {props.name}
+      <span class="sr-only"> (guest)</span>
+    </p>
+  );
+}
+
+function OpenAutomation() {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  return (
+    <button
+      type="button"
+      class="cursor-pointer rounded-sm border-0 bg-transparent p-0 text-xs text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+      onClick={() =>
+        void dispatch(openView, environment, { Kind: "settings", Page: "scheduled-tasks" })
+      }
+    >
+      Open automation
+    </button>
+  );
+}
+
 export function QueuedMessage(props: { runId: string }) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
@@ -841,9 +871,21 @@ export function QueuedMessage(props: { runId: string }) {
     const held = sent();
     return held === null ? "" : withLabels(displayText(held));
   };
+  const guest = () => {
+    const held = sent();
+    return held === null ? undefined : guestName(held);
+  };
   const [expanded, setExpanded] = createSignal(false);
   return (
-    <Show when={fold()} fallback={<span class="min-w-0 flex-1">{text()}</span>}>
+    <Show
+      when={fold()}
+      fallback={
+        <div class="min-w-0 flex-1">
+          <Show when={guest()}>{(name) => <GuestName name={name()} />}</Show>
+          <span>{text()}</span>
+        </div>
+      }
+    >
       {(held) => (
         <div class="min-w-0 flex-1 rounded-2xl border border-dashed border-input">
           <FoldHeader
@@ -860,7 +902,7 @@ export function QueuedMessage(props: { runId: string }) {
   );
 }
 
-function UserRow(props: IRowProps) {
+function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
   const { thread, item, inherited } = useRow(props);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -901,7 +943,11 @@ function UserRow(props: IRowProps) {
           (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title,
         );
   });
-  const steer = () => steerLabel(message()?.inputIntent, message()?.status);
+  const guest = () => {
+    const held = sent();
+    return held === null ? undefined : guestName(held);
+  };
+  const steer = () => steerLabel(message()?.inputIntent, message()?.status, props.continuesSteer);
   const expanded = () => sessionState().ExpandedRows[props.id] === true;
   const createdAt = () => {
     const held = message();
@@ -997,6 +1043,7 @@ function UserRow(props: IRowProps) {
       <Show when={sent() !== null && attribution(sent()!) === "t3code"}>
         <p class={NOTE}>Sent by T3 Code</p>
       </Show>
+      <Show when={guest()}>{(name) => <GuestName name={name()} />}</Show>
       <Show when={steer()}>
         {(label) => (
           <p class={NOTE} data-tip={label().Tip ?? undefined}>
@@ -1013,7 +1060,16 @@ function UserRow(props: IRowProps) {
           </p>
         )}
       </Show>
-      <Show when={fold()} fallback={content(false)}>
+      <Show
+        when={fold()}
+        fallback={
+          <Show when={guest() !== undefined} fallback={content(false)}>
+            <div class={`${BUBBLE_SHAPE} flex flex-col gap-2 bg-guest-surface p-3`}>
+              {content(true)}
+            </div>
+          </Show>
+        }
+      >
         {(held) => (
           <div
             class={`${BUBBLE} data-expanded:w-[80%]`}
@@ -1034,6 +1090,9 @@ function UserRow(props: IRowProps) {
       </Show>
       <Show when={fold() === null || expanded()}>
         <div class={`${ACTIONS} ${ACTIONS_ON_HOVER} pr-1`}>
+          <Show when={fold()?.TaskId}>
+            <OpenAutomation />
+          </Show>
           <Show when={createdAt()}>{(at) => <MessageTime at={at()} />}</Show>
           <EditFromHere id={props.id} />
           <Show when={text()}>
@@ -1556,7 +1615,7 @@ function NotificationRow(props: IRowProps) {
 }
 
 /** A sent message, or a workflow's opening where the message is its script. */
-function SentRow(props: IRowProps) {
+function SentRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
   const { thread, item } = useRow(props);
   const environmentState = useEntity(useProvider(Environment));
   const opening = createMemo(() => {
@@ -1567,13 +1626,22 @@ function SentRow(props: IRowProps) {
     return sent?.type === "user_message" && sent.messageId === held?.messageId ? held : null;
   });
   return (
-    <Show when={opening()} fallback={<UserRow id={props.id} />}>
+    <Show
+      when={opening()}
+      fallback={<UserRow id={props.id} continuesSteer={props.continuesSteer} />}
+    >
       {(held) => <WorkflowOpeningBlock id={props.id} opening={held()} />}
     </Show>
   );
 }
 
-const ROWS: Record<string, Component<IRowProps & { meta: boolean; files?: string | undefined }>> = {
+type ILaidOutRowProps = IRowProps & {
+  meta: boolean;
+  files?: string | undefined;
+  continuesSteer?: boolean | undefined;
+};
+
+const ROWS: Record<string, Component<ILaidOutRowProps>> = {
   user: SentRow,
   message: MessageRow,
   "changed-files": ChangedFilesRow,
@@ -1676,7 +1744,7 @@ function rowKind(item: IWireTurnItem): string | null {
   }
 }
 
-export function TimelineRow(props: IRowProps & { meta: boolean; files?: string | undefined }) {
+export function TimelineRow(props: ILaidOutRowProps) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const kind = createMemo(() => {
@@ -1684,6 +1752,12 @@ export function TimelineRow(props: IRowProps & { meta: boolean; files?: string |
     return item === undefined || !isRowVisible(threadState(), props.id) ? null : rowKind(item);
   });
   return (
-    <Dynamic component={ROWS[kind() ?? ""]} id={props.id} meta={props.meta} files={props.files} />
+    <Dynamic
+      component={ROWS[kind() ?? ""]}
+      id={props.id}
+      meta={props.meta}
+      files={props.files}
+      continuesSteer={props.continuesSteer}
+    />
   );
 }

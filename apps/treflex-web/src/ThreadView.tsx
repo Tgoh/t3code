@@ -97,6 +97,7 @@ import ThreadSession, {
 } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
 import { childRequestKey, runlessWorkStartedAt } from "./subagents";
+import { TaskTitles } from "./TaskTitles";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
 import {
@@ -1008,9 +1009,11 @@ const ThreadConversation = (
   return (
     <ThreadSession value={props.state}>
       <FolderCatalog>
-        <FileLinksInChat value={true}>
-          <ThreadConversationBody {...props} />
-        </FileLinksInChat>
+        <TaskTitles>
+          <FileLinksInChat value={true}>
+            <ThreadConversationBody {...props} />
+          </FileLinksInChat>
+        </TaskTitles>
       </FolderCatalog>
     </ThreadSession>
   );
