@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 
+import { loadInbox } from "../inboxLoader";
 import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
 import { openView } from "../Settings";
@@ -53,6 +54,7 @@ export const workflowQuestion = (
 
 /** The app with workflows on in Labs, whose server answers from `server`. */
 export async function workflowsApp(on = true) {
+  await loadInbox();
   const server = {
     Details: {} as Record<string, Partial<WorkflowRunDetail>>,
     Answers: [] as IWorkflowAnswer[],

@@ -28,6 +28,7 @@ import {
 } from "./icons";
 import { minute } from "./Infrastructure/clock";
 import { useNavigation } from "./navigation";
+import type { WorkflowInboxLinks } from "./stockWorkflows";
 import { relativeTimeAgo } from "./timestamps";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/Empty";
 
@@ -236,17 +237,17 @@ export function WorkflowReferenceChip(props: {
   );
 }
 
-export function WorkflowExternalLinks(props: { links: readonly { Label: string; Url: string }[] }) {
+export function WorkflowExternalLinks(props: { links: WorkflowInboxLinks["external"] }) {
   return (
-    <For each={props.links.filter((link) => isWebUrl(link.Url))} keyed={(link) => link.Url}>
+    <For each={props.links.filter((link) => isWebUrl(link.url))} keyed={(link) => link.url}>
       {(link) => (
         <a
-          href={link().Url}
+          href={link().url}
           target="_blank"
           rel="noreferrer"
           class="inline-flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
         >
-          {link().Label}
+          {link().label}
           <ExternalLink aria-hidden="true" class="size-3" />
         </a>
       )}

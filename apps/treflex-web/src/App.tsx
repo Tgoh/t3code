@@ -8,6 +8,8 @@ import {
   createSignal,
   For,
   getOwner,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   onSettled,
@@ -91,8 +93,8 @@ import { createUndoKeys } from "./undoKeys";
 import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
+import { loadInbox } from "./inboxLoader";
 import { showSidebar } from "./WorkflowsPage";
-import { WorkflowsView } from "./WorkflowsView";
 import {
   createMediaQuery,
   createSidebarSheet,
@@ -122,6 +124,11 @@ import {
   threadCommand,
   toggleSettleOpenThread,
 } from "./Environment";
+
+const WorkflowsView = lazy(async () => {
+  const [{ WorkflowsView: view }] = await Promise.all([import("./WorkflowsView"), loadInbox()]);
+  return { default: view };
+});
 
 const NewThreadViewBody = () => {
   const session = useProvider(ThreadSession);
@@ -651,7 +658,11 @@ const EnvironmentMainBody = () => {
           {(page) => <UsageView state={page} />}
         </Match>
         <Match when={environmentState().Local.WorkflowsPage} keyed>
-          {(page) => <WorkflowsView state={page} />}
+          {(page) => (
+            <Loading>
+              <WorkflowsView state={page} />
+            </Loading>
+          )}
         </Match>
         <Match when={environmentSelectedOpenThread()} keyed>
           {(thread) => <ThreadView state={thread} />}

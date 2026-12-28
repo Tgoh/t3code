@@ -34,11 +34,17 @@ import {
 } from "./icons";
 import { minute } from "./Infrastructure/clock";
 import { isEditable } from "./keybindings";
-import { latinLetterKey } from "./letterKey";
 import { Markdown } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
 import { closeRunDetail, openRunDetail } from "./Settings";
+import {
+  latinLetterKey,
+  type WorkflowInboxAsk,
+  type WorkflowInboxLinks,
+  workflowInboxLinks,
+  type WorkflowInboxRow,
+} from "./stockWorkflows";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 import { Input } from "./ui/Input";
@@ -48,15 +54,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./u
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
 import { useSidebarSheet } from "./viewport";
-import {
-  answeredKeys,
-  type IInboxAsk,
-  type IInboxLinks,
-  type IInboxRow,
-  inboxLinks,
-  isOpenAsk,
-  runPhase,
-} from "./workflowInbox";
+import { answeredKeys, isOpenAsk, runPhase } from "./workflowInbox";
 import {
   RelativeLabel,
   WorkflowChip,
@@ -201,13 +199,13 @@ export function WorkflowInboxView() {
   const wide = () => !sidebar.sheet();
   const queued = () => pageState().Queue;
   const selected = () => inbox().Selected;
-  const ask = () => selected()?.Ask ?? null;
-  const askOpen = (held: IInboxAsk | null): held is IInboxAsk =>
+  const ask = () => selected()?.ask ?? null;
+  const askOpen = (held: WorkflowInboxAsk | null): held is WorkflowInboxAsk =>
     isOpenAsk(inbox(), pageState().Answered, held);
   const operates = () =>
     sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope);
   const runLayer = () => pageState().RunOpen && ask() !== null;
-  const runNode = () => inbox().Nodes[selected()?.RunId ?? ""];
+  const runNode = () => inbox().Nodes[selected()?.runId ?? ""];
   const listHidden = () =>
     !wide() && pageState().Reading && (selected() !== null || inbox().NamedMissing);
   const kindLabels = createMemo(
@@ -223,10 +221,10 @@ export function WorkflowInboxView() {
     const name = pageState().Workflow;
     return name !== null && inbox().WorkflowNames.includes(name) ? name : EVERY_WORKFLOW;
   };
-  const links = createMemo((): IInboxLinks => {
+  const links = createMemo((): WorkflowInboxLinks => {
     const row = selected();
-    if (row === null) return { Items: [], External: [] };
-    return inboxLinks(
+    if (row === null) return { inApp: [], external: [] };
+    return workflowInboxLinks(
       row,
       inbox().DetailRunIds.flatMap((runId) => pageState().Details[runId]?.Data?.references ?? []),
     );
@@ -238,8 +236,8 @@ export function WorkflowInboxView() {
   const armedChoice = () => {
     const { Armed } = pageState();
     const held = ask();
-    return held !== null && Armed?.Key === held.Key
-      ? held.View.choices.find((choice) => choice.value === Armed.Choice)
+    return held !== null && Armed?.Key === held.key
+      ? held.view.choices.find((choice) => choice.value === Armed.Choice)
       : undefined;
   };
 
@@ -275,11 +273,11 @@ export function WorkflowInboxView() {
     const row = selected();
     if (row === null) return;
     const opened =
-      row.Ask === null
+      row.ask === null
         ? dispatch(setReading, page, true)
         : Promise.all([
             dispatch(setReading, page, true),
-            dispatch(openRunDetail, environment, row.RunId),
+            dispatch(openRunDetail, environment, row.runId),
           ]);
     runOpenedFrom = opener;
     readingRun = true;
@@ -289,7 +287,7 @@ export function WorkflowInboxView() {
 
   // The detail is rebuilt for each row, and focus left in it would be lost to the page.
   createEffect(
-    () => `${selected()?.Key ?? ""} ${runLayer()}`,
+    () => `${selected()?.key ?? ""} ${runLayer()}`,
     () => {
       const active = document.activeElement;
       const lost =
@@ -308,10 +306,10 @@ export function WorkflowInboxView() {
     },
   );
 
-  const submit = (held: IInboxAsk, choice: WorkflowQuestionChoice) => {
-    if (!askOpen(held) || pageState().Pending[held.Key] !== undefined || !operates()) return;
-    if (choice.requireReason && reasonFor(held.Key) === "") {
-      void dispatch(armChoice, page, { Key: held.Key, Choice: choice.value });
+  const submit = (held: WorkflowInboxAsk, choice: WorkflowQuestionChoice) => {
+    if (!askOpen(held) || pageState().Pending[held.key] !== undefined || !operates()) return;
+    if (choice.requireReason && reasonFor(held.key) === "") {
+      void dispatch(armChoice, page, { Key: held.key, Choice: choice.value });
       reasonInput?.focus();
       return;
     }
@@ -321,7 +319,7 @@ export function WorkflowInboxView() {
       if (listHidden()) active.blur();
       else focusList();
     }
-    void dispatch(answerQuestion, environment, held.Key, choice.value);
+    void dispatch(answerQuestion, environment, held.key, choice.value);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -351,12 +349,12 @@ export function WorkflowInboxView() {
     // button's own Enter must not answer either, so arming from one hands focus to the list.
     const arm = (toList: boolean) => {
       if (!/^[1-9]$/.test(event.key) || held === null || !askOpen(held)) return false;
-      const choice = held.View.choices[Number(event.key) - 1];
-      if (choice === undefined || pageState().Pending[held.Key] !== undefined) return false;
+      const choice = held.view.choices[Number(event.key) - 1];
+      if (choice === undefined || pageState().Pending[held.key] !== undefined) return false;
       if (!operates()) return false;
       event.preventDefault();
-      void dispatch(armChoice, page, { Key: held.Key, Choice: choice.value });
-      if (choice.requireReason && reasonFor(held.Key) === "") reasonInput?.focus();
+      void dispatch(armChoice, page, { Key: held.key, Choice: choice.value });
+      if (choice.requireReason && reasonFor(held.key) === "") reasonInput?.focus();
       else if (toList) {
         if (listHidden() && event.target instanceof HTMLElement) event.target.blur();
         else focusList();
@@ -529,8 +527,8 @@ export function WorkflowInboxView() {
             <WorkflowRunFeed
               node={node()}
               context={context()}
-              hasLinks={links().External.length > 0}
-              links={<WorkflowExternalLinks links={links().External} />}
+              hasLinks={links().external.length > 0}
+              links={<WorkflowExternalLinks links={links().external} />}
             />
           )}
         </For>
@@ -557,11 +555,11 @@ export function WorkflowInboxView() {
                 ref={(element: HTMLInputElement) => (filterInput = element)}
                 size="sm"
                 type="search"
-                value={pageState().Filter.Text}
+                value={pageState().Filter.text}
                 placeholder="Filter"
                 aria-label={queued() ? "Filter questions" : "Filter runs"}
                 onInput={(event) =>
-                  void dispatch(changeFilter, page, { Text: event.currentTarget.value })
+                  void dispatch(changeFilter, page, { text: event.currentTarget.value })
                 }
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== "ArrowDown") return;
@@ -569,7 +567,7 @@ export function WorkflowInboxView() {
                   focusList();
                 }}
               />
-              <Show when={pageState().Filter.Text === "" && wide()}>
+              <Show when={pageState().Filter.text === "" && wide()}>
                 <Kbd class="absolute top-1/2 right-1.5 -translate-y-1/2">/</Kbd>
               </Show>
             </div>
@@ -607,17 +605,17 @@ export function WorkflowInboxView() {
               }
             >
               <Select
-                value={pageState().Filter.Kind ?? EVERY_KIND}
+                value={pageState().Filter.kind ?? EVERY_KIND}
                 onValueChange={(value) => {
                   applied();
-                  void dispatch(changeFilter, page, { Kind: value === EVERY_KIND ? null : value });
+                  void dispatch(changeFilter, page, { kind: value === EVERY_KIND ? null : value });
                 }}
               >
                 <SelectTrigger size="sm" class="w-auto" aria-label="Kind of question">
                   <SelectValue>
                     {(() => {
-                      const { Kind } = pageState().Filter;
-                      return Kind === null ? "All kinds" : kindLabel(Kind);
+                      const { kind } = pageState().Filter;
+                      return kind === null ? "All kinds" : kindLabel(kind);
                     })()}
                   </SelectValue>
                 </SelectTrigger>
@@ -636,17 +634,17 @@ export function WorkflowInboxView() {
                 </SelectPopup>
               </Select>
               <Select
-                value={pageState().Filter.Sort}
+                value={pageState().Filter.sort}
                 onValueChange={(value) => {
                   applied();
                   void dispatch(changeFilter, page, {
-                    Sort: value === "newest" ? "newest" : "oldest",
+                    sort: value === "newest" ? "newest" : "oldest",
                   });
                 }}
               >
                 <SelectTrigger size="sm" class="w-auto" aria-label="Order">
                   <SelectValue>
-                    {pageState().Filter.Sort === "oldest" ? "Oldest first" : "Newest first"}
+                    {pageState().Filter.sort === "oldest" ? "Oldest first" : "Newest first"}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -660,12 +658,12 @@ export function WorkflowInboxView() {
             fallback={
               <InboxList
                 rows={inbox().Queue}
-                current={inbox().Current?.Key ?? null}
+                current={inbox().Current?.key ?? null}
                 hidden={listHidden()}
                 label={queued() ? "Questions" : "Runs"}
                 attach={attachListbox}
                 kindLabel={kindLabel}
-                asks={(row) => askOpen(row.Ask)}
+                asks={(row) => askOpen(row.ask)}
                 onPick={(key) => void dispatch(pickRow, page, key)}
               />
             }
@@ -715,16 +713,16 @@ export function WorkflowInboxView() {
             fallback={
               <For
                 each={[selected()].filter((row) => row !== null)}
-                keyed={(row) => row.Ask?.Key ?? row.Key}
+                keyed={(row) => row.ask?.key ?? row.key}
               >
                 {(row) => (
                   <InboxPreview
                     row={row()}
-                    ask={row().Ask!}
-                    kindLabel={kindLabel(row().Ask?.Kind ?? "")}
+                    ask={row().ask!}
+                    kindLabel={kindLabel(row().ask?.kind ?? "")}
                     closedElsewhere={
-                      !askOpen(row().Ask) &&
-                      !answeredKeys(pageState().Answered).has(row().Ask?.Key ?? "")
+                      !askOpen(row().ask) &&
+                      !answeredKeys(pageState().Answered).has(row().ask?.key ?? "")
                     }
                     armed={armedChoice()}
                     operates={operates()}
@@ -735,15 +733,15 @@ export function WorkflowInboxView() {
                     runOpen={runLayer()}
                     reasonRef={(element) => (reasonInput = element)}
                     onBack={backToList}
-                    onSubmit={(choice) => submit(row().Ask!, choice)}
+                    onSubmit={(choice) => submit(row().ask!, choice)}
                     onOpenRun={openRun}
                   >
                     <Show when={runLayer()}>
                       {runBox(() => (
                         <RunContext
-                          ask={row().Ask!}
-                          kindLabel={kindLabel(row().Ask?.Kind ?? "")}
-                          runTitle={row().Run?.title ?? ""}
+                          ask={row().ask!}
+                          kindLabel={kindLabel(row().ask?.kind ?? "")}
+                          runTitle={row().run?.title ?? ""}
                           onBack={closeRun}
                         />
                       ))}
@@ -764,7 +762,7 @@ export function WorkflowInboxView() {
                 <QueueClear
                   answered={pageState().Answered.length}
                   hiddenWaiting={hiddenWaiting()}
-                  onShowAll={() => void dispatch(changeFilter, page, { Text: "", Kind: null })}
+                  onShowAll={() => void dispatch(changeFilter, page, { text: "", kind: null })}
                 />
               </Show>
             </Match>
@@ -823,13 +821,13 @@ const OVERSCAN = 6;
 
 /** The rows, of which only those in view are mounted, and the picked one wherever it is. */
 function InboxList(props: {
-  rows: readonly IInboxRow[];
+  rows: readonly WorkflowInboxRow[];
   current: string | null;
   hidden: boolean;
   label: string;
   attach: (element: HTMLDivElement) => void;
   kindLabel: (kind: string) => string;
-  asks: (row: IInboxRow) => boolean;
+  asks: (row: WorkflowInboxRow) => boolean;
   onPick: (key: string) => void;
 }) {
   let scroller!: HTMLDivElement;
@@ -839,7 +837,7 @@ function InboxList(props: {
     { equals: (a, b) => a.Height === b.Height && a.Row === b.Row },
   );
   const [top, setTop] = createSignal(0);
-  const currentIndex = createMemo(() => props.rows.findIndex((row) => row.Key === props.current));
+  const currentIndex = createMemo(() => props.rows.findIndex((row) => row.key === props.current));
   const first = createMemo(() =>
     Math.max(0, Math.floor((top() - LIST_PADDING) / size().Row) - OVERSCAN),
   );
@@ -903,17 +901,17 @@ function InboxList(props: {
         class="relative"
         style={{ height: `${props.rows.length * size().Row + 2 * LIST_PADDING}px` }}
       >
-        <For each={shown()} keyed={(entry) => entry.Row.Key}>
+        <For each={shown()} keyed={(entry) => entry.Row.key}>
           {(entry) => (
             <InboxRowItem
               row={entry().Row}
               index={entry().Index}
               count={props.rows.length}
               top={entry().Index * size().Row + LIST_PADDING}
-              kindLabel={props.kindLabel(entry().Row.Ask?.Kind ?? "")}
+              kindLabel={props.kindLabel(entry().Row.ask?.kind ?? "")}
               asks={props.asks(entry().Row)}
-              current={entry().Row.Key === props.current}
-              onPick={() => props.onPick(entry().Row.Key)}
+              current={entry().Row.key === props.current}
+              onPick={() => props.onPick(entry().Row.key)}
             />
           )}
         </For>
@@ -924,7 +922,7 @@ function InboxList(props: {
 
 /** What a row is, its title, its run's progress, and where it stands and since when. */
 function InboxRowItem(props: {
-  row: IInboxRow;
+  row: WorkflowInboxRow;
   index: number;
   count: number;
   top: number;
@@ -938,11 +936,11 @@ function InboxRowItem(props: {
   const pageState = useEntity(page);
   const inbox = useSelect(workflowInbox, page);
   const now = useSelect(minute, environment);
-  const askKey = () => props.row.Ask?.Key ?? "";
-  const node = () => inbox().Nodes[props.row.RunId];
+  const askKey = () => props.row.ask?.key ?? "";
+  const node = () => inbox().Nodes[props.row.runId];
   const answered = () =>
-    pageState().Answered.find((entry) => (entry.Row.Ask?.Key ?? entry.Row.Key) === askKey())
-      ?.Choice ?? (props.row.Key === inbox().ClosedElsewhere ? "Closed elsewhere" : null);
+    pageState().Answered.find((entry) => (entry.Row.ask?.key ?? entry.Row.key) === askKey())
+      ?.Choice ?? (props.row.key === inbox().ClosedElsewhere ? "Closed elsewhere" : null);
   const pending = () => pageState().Pending[askKey()] ?? null;
   const standing = () => {
     const held = node();
@@ -959,12 +957,12 @@ function InboxRowItem(props: {
         : waits
           ? "text-warning-foreground"
           : "text-muted-foreground",
-      Since: props.row.Ask?.Question.askedAt ?? props.row.Run?.updatedAt ?? null,
+      Since: props.row.ask?.question.askedAt ?? props.row.run?.updatedAt ?? null,
     };
   };
   return (
     <div
-      id={rowId(props.row.Key)}
+      id={rowId(props.row.key)}
       role="option"
       aria-selected={props.current ? "true" : "false"}
       aria-posinset={props.index + 1}
@@ -979,7 +977,7 @@ function InboxRowItem(props: {
       style={{ top: `${props.top}px` }}
       onClick={() => props.onPick()}
     >
-      <Switch fallback={<ItemGlyph item={props.row.Item} />}>
+      <Switch fallback={<ItemGlyph item={props.row.item} />}>
         <Match when={answered() !== null}>
           <Check aria-hidden="true" class="size-3.5 shrink-0 text-success" />
         </Match>
@@ -991,7 +989,7 @@ function InboxRowItem(props: {
         dir="auto"
         class={`min-w-0 flex-1 truncate ${answered() === null ? "" : "line-through"}`}
       >
-        {props.row.Run?.title ?? props.row.Ask?.View.title ?? props.row.RunId}
+        {props.row.run?.title ?? props.row.ask?.view.title ?? props.row.runId}
       </span>
       <Show when={node()}>
         {(held) => <WorkflowRunTrack node={held()} class="hidden sm:flex" />}
@@ -1006,7 +1004,7 @@ function InboxRowItem(props: {
   );
 }
 
-function ItemGlyph(props: { item: IInboxRow["Item"] }) {
+function ItemGlyph(props: { item: WorkflowInboxRow["item"] }) {
   const GLYPH = "size-3.5 shrink-0 text-muted-foreground";
   return (
     <Switch fallback={<WorkflowIcon aria-hidden="true" class={GLYPH} />}>
@@ -1021,14 +1019,14 @@ function ItemGlyph(props: { item: IInboxRow["Item"] }) {
 }
 
 function InboxPreview(props: {
-  row: IInboxRow;
-  ask: IInboxAsk;
+  row: WorkflowInboxRow;
+  ask: WorkflowInboxAsk;
   kindLabel: string;
   closedElsewhere: boolean;
   armed: WorkflowQuestionChoice | undefined;
   operates: boolean;
   steps: readonly WorkflowStep[];
-  links: IInboxLinks;
+  links: WorkflowInboxLinks;
   /** Focus is where the list's keys work, so the hint can offer them. */
   keysHere: boolean;
   narrow: boolean;
@@ -1046,11 +1044,11 @@ function InboxPreview(props: {
   const pageState = useEntity(page);
   const dispatch = useDispatch();
   const [reasonFocused, setReasonFocused] = createSignal(false);
-  const view = () => props.ask.View;
-  const reason = () => environmentState().Local.WorkflowReasons[props.ask.Key] ?? "";
+  const view = () => props.ask.view;
+  const reason = () => environmentState().Local.WorkflowReasons[props.ask.key] ?? "";
   const answered = () =>
-    pageState().Answered.find((entry) => entry.Row.Ask?.Key === props.ask.Key)?.Choice ?? null;
-  const pending = () => pageState().Pending[props.ask.Key] ?? null;
+    pageState().Answered.find((entry) => entry.Row.ask?.key === props.ask.key)?.Choice ?? null;
+  const pending = () => pageState().Pending[props.ask.key] ?? null;
   const locked = () => pending() !== null || !props.operates;
   const needsReason = () => props.armed?.requireReason === true && reason().trim() === "";
   return (
@@ -1072,25 +1070,25 @@ function InboxPreview(props: {
         </Show>
         <div class="min-w-0 flex-1">
           <h2 class="text-sm leading-5 font-semibold break-words">
-            {props.row.Run?.title ?? view().title}
+            {props.row.run?.title ?? view().title}
           </h2>
           <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             <span class="font-medium text-foreground/80">{props.kindLabel}</span>
-            <span>{props.row.Run?.workflow}</span>
+            <span>{props.row.run?.workflow}</span>
             <span>
-              asked <RelativeLabel value={props.ask.Question.askedAt} />
+              asked <RelativeLabel value={props.ask.question.askedAt} />
             </span>
           </p>
-          <Show when={props.links.Items.length > 0 || props.links.External.length > 0}>
+          <Show when={props.links.inApp.length > 0 || props.links.external.length > 0}>
             <div
               role="group"
               aria-label="Linked items"
               class="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5"
             >
-              <For each={props.links.Items}>
+              <For each={props.links.inApp}>
                 {(reference) => <WorkflowReferenceChip reference={reference} />}
               </For>
-              <WorkflowExternalLinks links={props.links.External} />
+              <WorkflowExternalLinks links={props.links.external} />
             </div>
           </Show>
         </div>
@@ -1180,7 +1178,7 @@ function InboxPreview(props: {
                 onFocus={() => setReasonFocused(true)}
                 onBlur={() => setReasonFocused(false)}
                 onInput={(event) =>
-                  void dispatch(writeReason, environment, props.ask.Key, event.currentTarget.value)
+                  void dispatch(writeReason, environment, props.ask.key, event.currentTarget.value)
                 }
               />
               <div class="mt-2 flex min-h-5 items-center gap-2 text-xs" aria-live="polite">
@@ -1198,7 +1196,7 @@ function InboxPreview(props: {
                   <Match when={pending()}>
                     {(choice) => <span class="text-muted-foreground">Sending {choice()}…</span>}
                   </Match>
-                  <Match when={pageState().Failures[props.ask.Key]}>
+                  <Match when={pageState().Failures[props.ask.key]}>
                     {(message) => (
                       <span class="text-destructive-foreground">
                         Not answered: {message().replace(/\.$/, "")}. Nothing changed; try again.
@@ -1262,7 +1260,7 @@ function InboxPreview(props: {
 
 /** Above a question's run: the way back, and the question where it says more than the run's title. */
 function RunContext(props: {
-  ask: IInboxAsk;
+  ask: WorkflowInboxAsk;
   kindLabel: string;
   runTitle: string;
   onBack: () => void;
@@ -1276,14 +1274,14 @@ function RunContext(props: {
       </Button>
       <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
         <span class="font-medium text-warning-foreground">{props.kindLabel}</span>
-        <Show when={props.ask.View.title.trim() !== props.runTitle.trim()}>
+        <Show when={props.ask.view.title.trim() !== props.runTitle.trim()}>
           <span dir="auto" class="min-w-0 truncate text-foreground/80">
-            {props.ask.View.title}
+            {props.ask.view.title}
           </span>
         </Show>
         <span aria-hidden="true">·</span>
         <span>
-          asked <RelativeLabel value={props.ask.Question.askedAt} />
+          asked <RelativeLabel value={props.ask.question.askedAt} />
         </span>
       </p>
     </div>

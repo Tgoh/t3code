@@ -20,6 +20,7 @@ import {
 import { createProvider } from "treflex-solid";
 
 import type { IEnvironment } from "./Environment";
+import { inboxLogic } from "./inboxLoader";
 import type { IAddressView } from "./Infrastructure/address";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
@@ -29,16 +30,8 @@ import {
   resumeWorkflowEffect,
   workflowRunEffect,
 } from "./Infrastructure/workflows";
-import {
-  type IInbox,
-  type IInboxFilter,
-  type IInboxRow,
-  isOpenAsk,
-  nextRow,
-  readInbox,
-  rowStops,
-  stepRow,
-} from "./workflowInbox";
+import type { WorkflowInboxFilter, WorkflowInboxRow } from "./stockWorkflows";
+import type { IInbox } from "./workflowInbox";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -74,15 +67,15 @@ export interface IWorkflowsPage extends Entity<IWorkflowsPage> {
   /** The run a link named, until a row is picked. */
   Named: string | null;
   /** A copy of the row, not its key, so one closed elsewhere stays shown where it was. */
-  Picked: IInboxRow | null;
+  Picked: WorkflowInboxRow | null;
   /** Counts the person's own picks, so an answer that lands later knows whether they moved on. */
   Picks: number;
   /** On a phone the list and the detail take turns, and this is the detail's. */
   Reading: boolean;
-  Filter: IInboxFilter;
+  Filter: WorkflowInboxFilter;
   Workflow: string | null;
   ShowSkipped: boolean;
-  Answered: { Row: IInboxRow; Choice: string }[];
+  Answered: { Row: WorkflowInboxRow; Choice: string }[];
   /** The choice being sent, by question. */
   Pending: Record<string, string>;
   /** Why an answer wasn't taken, by question. */
@@ -110,7 +103,7 @@ export function getDefaultWorkflowsPage(
     Picked: null,
     Picks: 0,
     Reading: view.Run !== null,
-    Filter: { Text: "", Kind: null, Sort: "oldest" },
+    Filter: { text: "", kind: null, sort: "oldest" },
     Workflow: null,
     ShowSkipped: false,
     Answered: [],
@@ -122,10 +115,11 @@ export function getDefaultWorkflowsPage(
   };
 }
 
-const copyOf = (row: IInboxRow): IInboxRow => JSON.parse(JSON.stringify(row)) as IInboxRow;
+const copyOf = (row: WorkflowInboxRow): WorkflowInboxRow =>
+  JSON.parse(JSON.stringify(row)) as WorkflowInboxRow;
 
 export function* workflowInbox(page: IWorkflowsPage): SelectorGenerator<IInbox> {
-  return readInbox({
+  return inboxLogic().readInbox({
     Runs: page.Runs,
     Queue: page.Queue,
     Filter: page.Filter,
@@ -180,11 +174,13 @@ const readRun = action(function* readRun(draft: IWorkflowsPage, runId: string): 
 
 /** Keeps what shows as the pick, so the list moving under it never moves the detail, and reads it. */
 function* followPick(draft: IWorkflowsPage): ActionGenerator {
+  // The inbox's logic is only sure to have loaded once the runs have arrived.
+  if (draft.Runs === null) return;
   let inbox = yield* select(workflowInbox, draft);
   const shown = inbox.Current ?? inbox.Selected;
   if (
     shown !== null &&
-    (draft.Picked === null || (draft.Named !== null && draft.Picked.Key !== shown.Key))
+    (draft.Picked === null || (draft.Named !== null && draft.Picked.key !== shown.key))
   ) {
     draft.Picked = copyOf(shown);
     inbox = yield* select(workflowInbox, draft);
@@ -253,7 +249,7 @@ export const showPlace = action(function* showPlace(
   yield* followPick(draft);
 });
 
-function* pick(draft: IWorkflowsPage, row: IInboxRow | null): ActionGenerator {
+function* pick(draft: IWorkflowsPage, row: WorkflowInboxRow | null): ActionGenerator {
   draft.Picked = row === null ? null : copyOf(row);
   draft.Named = null;
   yield* followPick(draft);
@@ -267,7 +263,7 @@ export const pickRow = action(function* pickRow(
   draft.Armed = null;
   draft.Picks += 1;
   draft.Reading = true;
-  yield* pick(draft, inbox.Queue.find((row) => row.Key === key) ?? null);
+  yield* pick(draft, inbox.Queue.find((row) => row.key === key) ?? null);
 });
 
 /** Moves the pick to the next or previous stop of the list. */
@@ -276,7 +272,7 @@ export const stepPick = action(function* stepPick(
   step: 1 | -1,
 ): ActionGenerator {
   const inbox = yield* select(workflowInbox, draft);
-  const next = stepRow(inbox.Queue, inbox.Current?.Key ?? null, step, rowStops(draft, inbox));
+  const next = inboxLogic().steppedRow(draft, inbox, step);
   draft.Armed = null;
   draft.Picks += 1;
   if (next !== null) draft.Reading = true;
@@ -285,7 +281,7 @@ export const stepPick = action(function* stepPick(
 
 export const changeFilter = action(function* changeFilter(
   draft: IWorkflowsPage,
-  change: Partial<IInboxFilter>,
+  change: Partial<WorkflowInboxFilter>,
 ): ActionGenerator {
   Object.assign(draft.Filter, change);
   yield* followPick(draft);
@@ -347,15 +343,15 @@ export const answerQuestion = action(function* answerQuestion(
   const page = draft.Local.WorkflowsPage;
   if (page === null || page.Pending[key] !== undefined) return;
   const inbox = yield* select(workflowInbox, page);
-  const ask = inbox.Selected?.Ask ?? null;
-  if (ask?.Key !== key || !isOpenAsk(inbox, page.Answered, ask)) return;
+  const ask = inbox.Selected?.ask ?? null;
+  if (ask?.key !== key || !inboxLogic().isOpenAsk(inbox, page.Answered, ask)) return;
   const reason = draft.Local.WorkflowReasons[key]?.trim() ?? "";
-  if (ask.View.choices.find((held) => held.value === choice)?.requireReason && reason === "") {
+  if (ask.view.choices.find((held) => held.value === choice)?.requireReason && reason === "") {
     page.Armed = { Key: key, Choice: choice };
     return;
   }
   // Kept as Needs you lists it, whichever view it was answered in.
-  const row = copyOf(inbox.Open.find((held) => held.Key === key)!);
+  const row = copyOf(inbox.Open.find((held) => held.key === key)!);
   const { $Id: pageId, Picks: picks } = page;
   page.Armed = null;
   delete page.Failures[key];
@@ -364,8 +360,8 @@ export const answerQuestion = action(function* answerQuestion(
     open(
       answerWorkflowEffect({
         EnvironmentId: draft.EnvironmentId,
-        RunId: ask.Question.runId,
-        Name: ask.Question.name,
+        RunId: ask.question.runId,
+        Name: ask.question.name,
         Choice: choice,
         Reason: reason,
       }),
@@ -385,11 +381,7 @@ export const answerQuestion = action(function* answerQuestion(
   // Needs you is worked through, so it moves on; All runs stays on the run, which goes on.
   if (!shown.Queue || shown.$Id !== pageId || shown.Picks !== picks) return;
   const after = yield* select(workflowInbox, shown);
-  const stops = rowStops(shown, after);
-  yield* pick(
-    shown,
-    nextRow(after.Queue, key, (held) => held.Key !== key && stops(held)),
-  );
+  yield* pick(shown, inboxLogic().rowAfter(shown, after, key));
 });
 
 export const resumeRun = action(

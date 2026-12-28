@@ -22,8 +22,8 @@ const two = {
 type IApp = Awaited<ReturnType<typeof workflowsApp>>;
 
 const inbox = (app: IApp) => app.runtime.select(workflowInbox, app.page());
-const picked = (app: IApp) => inbox(app).Selected?.RunId ?? null;
-const askKey = (app: IApp) => inbox(app).Selected!.Ask!.Key;
+const picked = (app: IApp) => inbox(app).Selected?.runId ?? null;
+const askKey = (app: IApp) => inbox(app).Selected!.ask!.key;
 const following = (app: IApp) =>
   app.runtime.resources().some((row) => row.key === "Workflows/Runs");
 const answer = async (app: IApp, choice: string) => {
@@ -71,7 +71,7 @@ describe("the Workflows page", () => {
     await answer(app, "Intended");
     expect(inbox(app).Selected).toBeNull();
     expect(inbox(app).Waiting).toBe(0);
-    expect(inbox(app).Queue.map((row) => row.RunId)).toEqual(["a", "b"]);
+    expect(inbox(app).Queue.map((row) => row.runId)).toEqual(["a", "b"]);
     expect(app.server.Answers).toEqual([
       { RunId: "a", Name: "triage", Choice: "Bug", Reason: "Seen before" },
       { RunId: "a", Name: "triage", Choice: "Bug", Reason: "Seen before" },
@@ -128,7 +128,7 @@ describe("the Workflows page", () => {
     expect(inbox(app).ClosedElsewhere).toBe(key);
     await app.runtime.dispatch(stepPick, app.page().$Id, 1);
     expect(picked(app)).toBe("b");
-    expect(inbox(app).Queue.map((row) => row.RunId)).toEqual(["b"]);
+    expect(inbox(app).Queue.map((row) => row.runId)).toEqual(["b"]);
   });
 
   it("shows a run its link names though the list leaves it out, and says when there's none", async () => {
@@ -163,7 +163,7 @@ describe("the Workflows page", () => {
     const app = await workflowsApp();
     await app.show(true);
     await app.sendRuns(two);
-    await app.runtime.dispatch(pickRow, app.page().$Id, inbox(app).Queue[1]!.Key);
+    await app.runtime.dispatch(pickRow, app.page().$Id, inbox(app).Queue[1]!.key);
     const entries = app.address.history.entries.length;
     await app.runtime.dispatch(openRunDetail, app.envId(), "b");
     expect(app.page().RunOpen).toBe(true);
@@ -191,7 +191,7 @@ describe("the Workflows page", () => {
     await app.show(false);
     expect(picked(app)).toBe("b");
     await app.runtime.dispatch(chooseWorkflow, app.page().$Id, "issue-triage");
-    expect(inbox(app).Queue.map((row) => row.RunId)).toEqual(["a"]);
+    expect(inbox(app).Queue.map((row) => row.runId)).toEqual(["a"]);
   });
 
   it("says why a run couldn't be cancelled", async () => {

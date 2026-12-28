@@ -10,6 +10,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { implementation, type ResourceImplementation } from "treflex";
 
+import { errorText } from "../errorText";
+import { loadInbox } from "../inboxLoader";
 import { inEnvironment } from "./commandsImpl";
 import { failureText, followLive } from "./followItems";
 import { isServerError } from "./serverError";
@@ -23,8 +25,14 @@ import {
 const allowAll = { authorize: () => Effect.void };
 const isWorkflowRequestError = Schema.is(WorkflowRequestError);
 
-export const workflowRuns: ResourceImplementation<"workflowRuns"> = (params, r) =>
-  followLive(
+export const workflowRuns: ResourceImplementation<"workflowRuns"> = async (params, r) => {
+  try {
+    await loadInbox();
+  } catch (error) {
+    await r.emit({ Error: errorText(error) });
+    return;
+  }
+  await followLive(
     r,
     params.EnvironmentId,
     subscribe(
@@ -36,6 +44,7 @@ export const workflowRuns: ResourceImplementation<"workflowRuns"> = (params, r) 
     ),
     (update) => Effect.promise(() => r.emit({ Update: update })),
   );
+};
 
 export const workflowImplementations = [
   implementation(workflowRunEffect, async (input) => {
