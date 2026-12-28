@@ -1123,6 +1123,7 @@ export function DetailsSurface(props: {
       class={`grid w-[280px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-200 in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.covered ? "opacity-0 transition-none!" : ""} ${props.inline ? "absolute top-3 right-3 z-30 max-h-[calc(100%-24px)]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
       role="region"
       aria-label="Thread details"
+      data-thread-details-card
       data-shown={props.shown ? "true" : "false"}
       inert={!props.shown}
       style={props.inline ? undefined : { top: `${place().Top}px`, right: `${place().Right}px` }}

@@ -187,6 +187,7 @@ import { moveThreadImpl } from "./Infrastructure/threadWorkspaceImpl";
 import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance, paintTheme } from "./Infrastructure/appearance";
+import { themeBackground } from "./Infrastructure/themeBackground";
 import {
   deviceActivity,
   environmentConnected,
@@ -438,6 +439,7 @@ runtime.registerImplementation(focusComposerImpl);
 runtime.registerImplementation(composerCaretImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);
+runtime.registerResourceType("themeBackground", themeBackground);
 runtime.registerResourceType("deviceActivity", deviceActivity);
 runtime.registerResourceType("environmentConnected", environmentConnected);
 runtime.registerImplementation(reportActivityImpl);

@@ -2,6 +2,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import {
   type ActionGenerator,
   attempt,
+  closeResource,
   type OpenGenerator,
   type SelectorGenerator,
   isEnded,
@@ -45,6 +46,7 @@ import { liveScope } from "./threadSearch";
 declare module "treflex" {
   interface ResourceRegistry {
     "Device/Appearance": { type: "appearance" };
+    "Device/ThemeBackground": { type: "themeBackground" };
   }
 }
 
@@ -207,8 +209,27 @@ export const applyColorScheme = action(function* applyColorScheme(
     yield* select(paintedTheme, draft),
     bootTheme(draft.Local.Themes),
   );
+  yield* followThemeBackground(draft);
   yield* applyTerminalLook(draft);
 });
+
+/** Opens the image the server publishes beside the theme in use, or closes the last one's. */
+export function* followThemeBackground(draft: IEnvironment): ActionGenerator {
+  const { Themes, Preferences, SystemDark } = draft.Local;
+  // The editor's draft keeps the image of the theme it covers.
+  const { Id } = appliedTheme({ ...Themes, Draft: null }, Preferences.AppearanceMode, SystemDark);
+  const revision = Themes.Saved.some((theme) => theme.id === Id)
+    ? undefined
+    : draft.Replica.Config?.environmentThemes?.find((theme) => theme.id === Id)?.background;
+  if (Id === null || revision === undefined) {
+    yield* closeResource(draft, "Device/ThemeBackground");
+    return;
+  }
+  yield* openResource(draft, "Device/ThemeBackground", {
+    type: "themeBackground",
+    params: { EnvironmentId: draft.EnvironmentId, ThemeId: Id, Revision: revision },
+  });
+}
 
 /** The theme the page is painted in, and the scheme it's painted for. */
 export function* paintedTheme(draft: IEnvironment): SelectorGenerator<IAppliedTheme> {

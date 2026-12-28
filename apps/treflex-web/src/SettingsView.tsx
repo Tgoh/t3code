@@ -171,7 +171,7 @@ export function SettingsView(props: { page: string }) {
       </PageHeader>
       <div class="flex min-h-0 flex-1">
         <SettingsNav page={settingsNavId(page())} onOpen={scopeTo} />
-        <div class="min-w-0 flex-1 overflow-y-auto">
+        <div class="min-w-0 flex-1 overflow-y-auto" data-settings-page-scroll>
           <div
             class={`mx-auto flex flex-col px-6 pt-6 pb-12 ${page() === "diagnostics" ? "max-w-6xl gap-10" : "max-w-4xl gap-8"}`}
           >

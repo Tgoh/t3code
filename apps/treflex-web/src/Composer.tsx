@@ -1452,6 +1452,8 @@ export function Composer(props: {
         }}
         class={`${COMPOSER_SURFACE} data-thread-over:inset-ring data-thread-over:inset-ring-primary/70 data-thread-over:bg-accent/45`}
         data-collapsed={collapsed() ? "" : undefined}
+        data-chat-composer-form="true"
+        data-slot="composer-host"
         inert={rewinding()}
         onSubmit={(event) => {
           event.preventDefault();

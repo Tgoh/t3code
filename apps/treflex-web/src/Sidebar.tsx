@@ -657,6 +657,7 @@ const SidebarBody = () => {
     <nav
       class={sheet.sheet() ? SIDEBAR_SHEET : SIDEBAR_COLUMN}
       data-sidebar
+      data-slot="sidebar"
       data-ending-style={closedSheet() ? "" : undefined}
       data-closed={closedSheet() && settled() ? "" : undefined}
       inert={closedSheet()}
@@ -664,7 +665,11 @@ const SidebarBody = () => {
       onTransitionEnd={onSheetTransition}
       onTransitionCancel={onSheetTransition}
     >
-      <div class={sheet.sheet() ? "contents" : SIDEBAR_COLUMN_SURFACE} data-app-sidebar>
+      <div
+        class={sheet.sheet() ? "contents" : SIDEBAR_COLUMN_SURFACE}
+        data-app-sidebar
+        data-slot="sidebar-inner"
+      >
         <header class="relative flex h-(--workspace-topbar-height) flex-none items-center px-3">
           <Show when={stage().Art}>
             {(art) => (

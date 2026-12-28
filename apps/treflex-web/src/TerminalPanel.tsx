@@ -360,6 +360,7 @@ const TerminalPanelBody = () => {
       class={panelSheet() ? DRAWER_SHEET : DRAWER_COLUMN}
       style={panelSheet() ? undefined : { height: `${height()}px` }}
       data-terminal-owner={"drawer" satisfies ITerminalOwner}
+      data-thread-terminal-drawer
     >
       <Show when={!panelSheet()}>
         <div

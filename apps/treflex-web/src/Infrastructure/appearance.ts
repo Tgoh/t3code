@@ -31,6 +31,8 @@ export function paintTheme(theme: IAppliedTheme) {
   const root = document.documentElement;
   const chrome = chromeColor(theme);
   root.dataset.theme = theme.Scheme;
+  // Only a theme's own CSS reads this: stock's theme guide tells authors to use it.
+  root.classList.toggle("dark", theme.Scheme === "dark");
   if (theme.Id === null) delete root.dataset.themeId;
   else root.dataset.themeId = theme.Id;
   root.style.backgroundColor = theme.Id === null ? "" : chrome;

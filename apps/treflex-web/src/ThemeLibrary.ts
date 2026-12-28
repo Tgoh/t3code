@@ -9,7 +9,7 @@ import {
   storePublishedThemesEffect,
   storeThemeChoiceEffect,
 } from "./Infrastructure/themeStorage";
-import { applyColorScheme } from "./Preferences";
+import { applyColorScheme, followThemeBackground } from "./Preferences";
 import {
   addTheme,
   choiceWithout,
@@ -146,7 +146,10 @@ export function* followPublishedThemes(draft: IEnvironment): ActionGenerator {
     (config.environment?.capabilities?.environmentThemes === true ? null : []);
   if (published === null) return;
   const themes = publishedThemes(JSON.parse(JSON.stringify(published)));
-  if (JSON.stringify(themes) === JSON.stringify(draft.Local.Themes.Published)) return;
+  if (JSON.stringify(themes) === JSON.stringify(draft.Local.Themes.Published)) {
+    yield* followThemeBackground(draft);
+    return;
+  }
   draft.Local.Themes.Published = themes;
   yield* storePublishedThemesEffect({ Themes: themes });
   yield* handOff(applyColorScheme(draft));

@@ -2121,7 +2121,7 @@ function CodeToken(props: ITokenProps) {
   );
   return (
     <div
-      class={diagram() ? DIAGRAM_BLOCK : CODE_BLOCK}
+      class={`chat-markdown-codeblock ${diagram() ? DIAGRAM_BLOCK : CODE_BLOCK}`}
       dir="ltr"
       data-wrap={wrapped() && !drawn() ? "true" : "false"}
       data-language={fence().Language}

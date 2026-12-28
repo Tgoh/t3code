@@ -131,13 +131,13 @@ it("offers the server's themes, keeps them for the next load, and repaints one t
     environment: { capabilities: { environmentThemes: true } },
   };
   await server.sendConfig({ ...snapshot, config } as never);
-  const publish = (accent: string) =>
+  const publish = (accent: string, image: { background?: string } = {}) =>
     server.sendConfig({
       version: 1,
       type: "environmentThemesUpdated",
       payload: {
         themes: [
-          { id: "house", name: "House", appearance: "dark", canvas: "#101820", accent },
+          { id: "house", name: "House", appearance: "dark", canvas: "#101820", accent, ...image },
           { id: "grove", name: "Taken", appearance: "dark", canvas: "#101820", accent },
         ],
       },
@@ -149,6 +149,19 @@ it("offers the server's themes, keeps them for the next load, and repaints one t
   await publish("#0088ff");
   expect(server.device.Painted?.Id).toBe("house");
   expect(server.device.Painted?.Colors?.accent).not.toBe(before);
+
+  const images = () =>
+    server.runtime
+      .resources()
+      .filter((row) => row.key === "Device/ThemeBackground")
+      .map((row) => (row.params as { Revision: string }).Revision);
+  expect(images()).toEqual([]);
+  await publish("#0088ff", { background: "one" });
+  expect(images()).toEqual(["one"]);
+  await publish("#0088ff", { background: "two" });
+  expect(images()).toEqual(["two"]);
+  await server.runtime.dispatch(chooseTheme, server.envId(), null);
+  expect(images()).toEqual([]);
 });
 
 describe("what's stored and painted", () => {
