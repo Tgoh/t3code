@@ -586,10 +586,10 @@ it("reads a narrated chapter aloud, marking each passage, and starts over once i
         Title: "One",
         Body: '<p id="a">First passage</p><p id="b">Second passage</p>',
         Narration: {
-          Audio: silentWav(2),
+          Audio: silentWav(4),
           Clips: [
-            { Id: "a", Begin: 0, End: 0.6 },
-            { Id: "b", Begin: 0.6, End: 1.2 },
+            { Id: "a", Begin: 0, End: 3 },
+            { Id: "b", Begin: 3, End: 3.6 },
           ],
         },
       },
