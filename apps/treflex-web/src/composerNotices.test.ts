@@ -1,6 +1,12 @@
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  dismissMovedBranch,
+  extensionStatus,
+  movedBranchNotice,
+  restoreBranch,
+} from "./composerNotices";
 import type { IStartTurn, IThreadCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
@@ -13,12 +19,14 @@ const MOVED = JSON.stringify({ Kind: "branch", Branch: "main" });
 async function opened({
   branch = "feature",
   worktreePath = null,
+  switchBranch = (name) => name,
   threadCommand = () => {},
   projection = {},
 }: {
   threadCommand?: () => void;
   branch?: string | null;
   worktreePath?: string | null;
+  switchBranch?: (name: string) => string;
   projection?: object;
 } = {}) {
   const log: string[] = [];
@@ -32,6 +40,10 @@ async function opened({
       },
       startTurn: (effect: IStartTurn) => {
         log.push(`turn ${effect.Text}`);
+      },
+      switchBranch: (effect: { RefName: string }) => {
+        log.push(`switch ${effect.RefName}`);
+        return switchBranch(effect.RefName);
       },
     },
   });
@@ -59,12 +71,76 @@ async function opened({
     server,
     log,
     checkedOut,
+    notice: () => server.runtime.select(movedBranchNotice, server.session()),
     write: (text: string) => server.runtime.dispatch(setDraft, server.sessionId(), text),
   };
 }
 
-describe("a send from a folder that left the thread's branch", () => {
-  it("moves the thread to the folder's branch before its turn starts", async () => {
+describe("the branch change notice", () => {
+  it("names both branches once the folder has left the thread's, and says when text waits", async () => {
+    const at = await opened();
+    expect(at.notice()).toBeNull();
+    await at.checkedOut("feature");
+    expect(at.notice()).toBeNull();
+    await at.checkedOut("main");
+    expect(at.notice()).toMatchObject({
+      ThreadBranch: "feature",
+      CurrentBranch: "main",
+      Drafted: false,
+    });
+    await at.write("go on");
+    expect(at.notice()?.Drafted).toBe(true);
+    await at.checkedOut(null);
+    expect(at.notice()).toBeNull();
+  });
+
+  it("leaves out a thread in a worktree and one that never had a branch", async () => {
+    for (const held of [{ worktreePath: "/tree" }, { branch: null }]) {
+      const at = await opened(held);
+      await at.checkedOut("main");
+      expect(at.notice()).toBeNull();
+    }
+  });
+
+  it("stays closed for the move it was closed on, and shows for another", async () => {
+    const at = await opened();
+    await at.checkedOut("main");
+    await at.server.runtime.dispatch(dismissMovedBranch, at.server.sessionId(), at.notice()!.Key);
+    expect(at.notice()).toBeNull();
+    await at.checkedOut("other");
+    expect(at.notice()?.CurrentBranch).toBe("other");
+    await at.checkedOut("main");
+    expect(at.notice()).toBeNull();
+  });
+
+  it("restores the branch without moving the thread, which is on it already", async () => {
+    const at = await opened();
+    await at.checkedOut("main");
+    await at.server.runtime.dispatch(restoreBranch, at.server.sessionId());
+    expect(at.log).toEqual(["switch feature"]);
+    expect(at.server.takeToasts()).toEqual([]);
+  });
+
+  it("says why Git refused, and changes nothing", async () => {
+    const at = await opened({
+      switchBranch: () => {
+        throw serverFailure("Your local changes would be overwritten.");
+      },
+    });
+    await at.checkedOut("main");
+    await at.server.runtime.dispatch(restoreBranch, at.server.sessionId());
+    expect(at.log).toEqual(["switch feature"]);
+    expect(at.server.takeToasts()).toMatchObject([
+      {
+        Kind: "error",
+        Title: "Failed to switch checkout",
+        Description: "Your local changes would be overwritten.",
+      },
+    ]);
+    expect(at.notice()).not.toBeNull();
+  });
+
+  it("a message sent anyway moves the thread to the folder's branch first", async () => {
     const at = await opened();
     await at.checkedOut("main");
     await at.write("go on");
@@ -105,4 +181,27 @@ describe("a send from a folder that left the thread's branch", () => {
     expect(at.log).toEqual([MOVED]);
     expect(at.server.session()).toMatchObject({ Draft: "go on", SendError: "The server is busy." });
   });
+});
+
+it("shows only the extension status of the session in use", async () => {
+  const session = (status: string) => ({
+    providerSessions: [
+      {
+        id: "session-1",
+        providerInstanceId: "codex",
+        status,
+        extensionStatuses: [
+          { key: "a", text: "Indexing" },
+          { key: "b", text: "3 tasks" },
+        ],
+      },
+    ],
+  });
+  const status = async (projection: object) => {
+    const { server } = await opened({ projection });
+    return server.runtime.select(extensionStatus, server.session());
+  };
+  expect(await status(session("ready"))).toBe("Pi · Indexing · 3 tasks");
+  expect(await status(session("stopped"))).toBeNull();
+  expect(await status({})).toBeNull();
 });

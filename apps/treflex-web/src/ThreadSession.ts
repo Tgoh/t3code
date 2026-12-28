@@ -517,6 +517,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Scroll: { RowId: string; Offset: number } | null;
   /** Runtime error banners closed here, by `threadErrorKey`; a new error has a new key. */
   DismissedErrors: string[];
+  /** Branch change notices closed here, by `movedBranchKey`. */
+  DismissedBranches?: string[];
 }
 
 export function getDefaultThreadSession(
@@ -1953,7 +1955,7 @@ export const send = action(
     const text = trimMessageText(draft.Draft);
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
-    if (yield* inFlight(resumeStopped, draft)) return;
+    if (yield* inFlight([resumeStopped, controlGoal], draft)) return;
     if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
     const contexts = referencedRecords(text, draft.Contexts);
@@ -2116,7 +2118,7 @@ export function* resumable(draft: IThreadSession): SelectorGenerator<IResumePlan
 export const resumeStopped = action(
   function* resumeStopped(draft: IThreadSession): OpenGenerator {
     const plan = yield* select(resumable, draft);
-    if (plan === null || (yield* inFlight([send, editFromHere], draft))) return;
+    if (plan === null || (yield* inFlight([send, editFromHere, controlGoal], draft))) return;
     const { EnvironmentId, ThreadId } = draft;
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
@@ -2154,6 +2156,33 @@ export const resumeStopped = action(
     delete draft.SendError;
     const [failure] = yield* attempt(open(resume()), ServerError);
     if (failure) yield* toastFailure("Could not resume thread", failure);
+  },
+  { whileRunning: "ignore" },
+);
+
+// Follows sendStandaloneCommand in apps/web/src/components/chat/useThreadLifecycle.tsx.
+/** Resumes or clears the thread's goal, as a message of its own; the message box keeps its draft. */
+export const controlGoal = action(
+  function* controlGoal(draft: IThreadSession, command: "resume" | "clear"): OpenGenerator {
+    if (yield* inFlight([send, editFromHere, resumeStopped], draft)) return;
+    const model = yield* select(effectiveModel, draft);
+    const provider = yield* select(effectiveProvider, draft);
+    if (model === null || (yield* select(providerSendBlock, draft)) !== null) return;
+    const turn = {
+      EnvironmentId: draft.EnvironmentId,
+      ThreadId: draft.ThreadId,
+      Text: `/goal ${command}`,
+      ModelSelection: dispatchSelection(provider, model),
+      RuntimeMode: yield* select(effectiveRuntimeMode, draft),
+      InteractionMode: yield* select(interactionMode, draft),
+      DispatchMode: "auto" as const,
+      NewThread: null,
+    };
+    const changes = yield* select(threadChanges, draft);
+    const ids = { ...(yield* turnIds()), Compact: null };
+    delete draft.SendError;
+    const [failure] = yield* attempt(open(startTurn(turn, [], changes, ids)), ServerError);
+    if (failure) draft.SendError = failure.message;
   },
   { whileRunning: "ignore" },
 );

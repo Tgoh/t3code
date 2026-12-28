@@ -1,4 +1,9 @@
-import { presentRunStop } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  presentProviderGoal,
+  presentRunStop,
+  providerGoalControls,
+} from "@t3tools/client-runtime/state/thread-execution";
+import type { OrchestrationV2ProviderGoal, ProviderDriverKind } from "@t3tools/contracts";
 import {
   action,
   attempt,
@@ -17,7 +22,7 @@ import type { IWireTurnItem } from "./Infrastructure/wire";
 import { utc } from "./lineage";
 import { type IOpenThread, isInterrupt, newestRun } from "./OpenThread";
 import { asksUser, childInputs, type IChildInput } from "./Shell";
-import type { IThreadSession } from "./ThreadSession";
+import { type IThreadSession, threadWorking } from "./ThreadSession";
 
 export interface IRunStop {
   RunId: string;
@@ -31,6 +36,38 @@ export interface IThreadNow {
   /** Subagents and side chats waiting on the user, none while the thread itself is. */
   Children: IChildInput[];
   Background: IBackgroundWork;
+}
+
+export interface IGoal {
+  Title: string;
+  Usage: string | null;
+  Objective: string;
+  CanResume: boolean;
+  CanClear: boolean;
+}
+
+// Follows goalNowItem in apps/web/src/components/chat/ThreadActivityBanners.tsx.
+export function* threadGoal(draft: IThreadSession): SelectorGenerator<IGoal | null> {
+  const replica = yield* getData(draft, "Replica");
+  const row = replica?.Shell.Threads[draft.ThreadId];
+  if (replica === undefined || row?.goal == null) return null;
+  const goal = row.goal as OrchestrationV2ProviderGoal;
+  const working = yield* threadWorking(draft);
+  const { instanceId } = row.modelSelection;
+  const driver = replica.Providers.find((held) => held.InstanceId === instanceId)?.Driver;
+  const shown = presentProviderGoal(goal, working, undefined, undefined);
+  const controls = providerGoalControls({
+    goal,
+    driver: driver as ProviderDriverKind | undefined,
+    busy: working,
+  });
+  return {
+    Title: shown.title,
+    Usage: shown.usage,
+    Objective: shown.objective,
+    CanResume: controls.canResume,
+    CanClear: controls.canClear,
+  };
 }
 
 // presentRunStop searches every turn item. This reads only the newest run's, so an item landing in a

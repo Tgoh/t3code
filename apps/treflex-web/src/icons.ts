@@ -170,6 +170,7 @@ import squareSplitHorizontalNode from "lucide/dist/esm/lucide/src/icons/square-s
 import squareSplitVerticalNode from "lucide/dist/esm/lucide/src/icons/square-split-vertical.js";
 import squareTerminalNode from "lucide/dist/esm/lucide/src/icons/square-terminal.js";
 import starNode from "lucide/dist/esm/lucide/src/icons/star.js";
+import targetNode from "lucide/dist/esm/lucide/src/icons/target.js";
 import terminalNode from "lucide/dist/esm/lucide/src/icons/terminal.js";
 import textWrapNode from "lucide/dist/esm/lucide/src/icons/text-wrap.js";
 import trash2Node from "lucide/dist/esm/lucide/src/icons/trash-2.js";
@@ -370,6 +371,7 @@ export const SquareSplitHorizontal = icon("square-split-horizontal", squareSplit
 export const SquareSplitVertical = icon("square-split-vertical", squareSplitVerticalNode);
 export const SquareTerminal = icon("square-terminal", squareTerminalNode);
 export const Star = icon("star", starNode);
+export const Target = icon("target", targetNode);
 export const Terminal = icon("terminal", terminalNode);
 export const TextWrap = icon("text-wrap", textWrapNode);
 export const Trash2 = icon("trash-2", trash2Node);
