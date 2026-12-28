@@ -856,6 +856,7 @@ describe("the sidebar", () => {
           ...shelves,
         },
         Older: null,
+        Grouped: false,
       });
     const order = (...args: Parameters<typeof layout>) => layout(...args).Order;
 
