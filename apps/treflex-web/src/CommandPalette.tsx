@@ -64,7 +64,7 @@ import {
   TextSearch,
   Workflow,
 } from "./icons";
-import { issuesOn, openView, workflowsOn } from "./Settings";
+import { issuesOn, openView, workflowsOn, writeSetting } from "./Settings";
 import { workflowsView } from "./Infrastructure/address";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { openPullRequests } from "./LinkedPullRequests";
@@ -128,7 +128,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   issues: () => <CircleDot class={ITEM_ICON_CLASS} />,
   "pull-requests": () => <GitPullRequestArrow class={ITEM_ICON_CLASS} />,
   settings: () => <Settings class={ITEM_ICON_CLASS} />,
-  "project-settings": () => <Folder class={ITEM_ICON_CLASS} />,
+  folder: () => <Folder class={ITEM_ICON_CLASS} />,
 };
 
 const PROJECT_SETTINGS_TERMS = [
@@ -443,9 +443,27 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         Title: "Project settings",
         Aside: targetTitle,
         SearchTerms: PROJECT_SETTINGS_TERMS,
-        Icon: "project-settings",
+        Icon: "folder",
       });
     }
+    const boring = environmentState().Local.ClientSettings?.boringSidebarEnabled === true;
+    run("action:toggle-boring-sidebar", () =>
+      dispatch(writeSetting, environment, {
+        Store: "client",
+        Patch: { boringSidebarEnabled: !boring },
+      }),
+    );
+    items.push({
+      Value: "action:toggle-boring-sidebar",
+      Title: boring ? "Turn off boring sidebar" : "Turn on boring sidebar",
+      SearchTerms: [
+        "toggle boring sidebar",
+        "group by project",
+        "project folders",
+        "Boring sidebar (group by project)",
+      ],
+      Icon: "folder",
+    });
     return items;
   });
 

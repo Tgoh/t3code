@@ -498,6 +498,8 @@ export function ThreadCard(props: {
   section: ICardSection;
   /** Inside a project folder or a thread group: one line, without the project's name. */
   compact: boolean;
+  /** A compact row's linked items and provider go on a second line, when it has any. */
+  twoLine?: boolean;
   /** Its place under a thread group's heading, or null outside one. */
   group?: ICardGroup | null;
   showProvider: boolean;
@@ -658,11 +660,11 @@ export function ThreadCard(props: {
     dispatch(openThreadPullRequests, environment, props.thread.id);
   };
   const issueLinks = () => (props.thread.issues ?? []) as ThreadIssueLink[];
+  const hasBadge = () =>
+    issueLinks().length > 0 ||
+    visibleThreadPullRequests(props.thread.pullRequests ?? []).length > 0;
   /** The linked items' badges share their line with the actions, which would cover them. */
-  const badgeInLine = () =>
-    props.compact &&
-    (issueLinks().length > 0 ||
-      visibleThreadPullRequests(props.thread.pullRequests ?? []).length > 0);
+  const badgeInLine = () => props.compact && props.twoLine !== true && hasBadge();
   const linkedItems = () => (
     <>
       <Show when={props.thread.pullRequests}>
@@ -799,8 +801,10 @@ export function ThreadCard(props: {
               </span>
             </Show>
             {title()}
-            {linkedItems()}
-            {provider()}
+            <Show when={props.twoLine !== true}>
+              {linkedItems()}
+              {provider()}
+            </Show>
           </Show>
           {/* Outside the slot, which hover and focus hide from the accessibility tree too. */}
           <span class="sr-only">
@@ -919,6 +923,12 @@ export function ThreadCard(props: {
         <Show when={!props.compact}>
           <span class={`${TITLE_LINE} mt-1 [&_.provider-icon]:opacity-60`}>
             {title()}
+            {linkedItems()}
+            {provider()}
+          </span>
+        </Show>
+        <Show when={props.compact && props.twoLine === true && (hasBadge() || props.showProvider)}>
+          <span class="mt-0.5 flex min-h-5 min-w-0 items-center justify-end gap-1.5 [&_.provider-icon]:opacity-60">
             {linkedItems()}
             {provider()}
           </span>

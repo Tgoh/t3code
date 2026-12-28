@@ -58,7 +58,12 @@ export interface ISidebarInput {
   Older: IOlderSettled | null;
   /** Thread groups are on, so each group's rows sit together under its heading. */
   Grouped: boolean;
+  /** The Labs sidebar: project folders in send order, whatever `GroupByProject` says. */
+  Boring: boolean;
 }
+
+/** Grouped by project, pinned threads lead their own folder rather than a Pinned section. */
+const pinsInFolders = (input: ISidebarInput) => input.Preferences.GroupByProject && !input.Boring;
 
 const sortable = (value: string | null | undefined) => {
   const at = value == null ? NaN : Date.parse(value);
@@ -154,7 +159,7 @@ export interface ISidebarLayout {
   Visible: IWireThreadShell[];
   Sections: ISidebarSections;
   Settled: ISettledShelf;
-  /** Ordered project folders while grouped by project, else empty. */
+  /** Ordered project folders while grouped by project or boring, else empty. */
   Folders: IProjectFolder[];
   /** The thread groups' headings and rows, or null while thread groups are off. */
   Groups: ISidebarGroups | null;
@@ -253,10 +258,10 @@ function groupedSections(
   const { Inbox: inbox, Subagents: subagents } = input;
   const pinned = [...sorted.Pinned];
   const active = [...sorted.Active];
-  if (!input.Preferences.GroupByProject) placePinnedGroups(pinned, active);
+  if (!pinsInFolders(input)) placePinnedGroups(pinned, active);
   const lone = active.filter((thread) => thread.group == null);
   const split =
-    inbox === null || input.Preferences.GroupByProject
+    inbox === null || pinsInFolders(input)
       ? null
       : workingSplit({ ...sorted, Active: lone }, inbox, subagents, visible);
   const working = split?.Working ?? [];
@@ -290,26 +295,32 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
   );
   const sorted = sidebarSections(visible, input.Now, input.Subagents);
   const grouped = input.Grouped ? groupedSections(sorted, input, visible) : null;
-  // Grouped by project, pinned threads lead their own folder rather than a Pinned section.
-  const sections = preferences.GroupByProject
+  const sections = pinsInFolders(input)
     ? { ...sorted, Pinned: [], Snoozed: grouped?.Snoozed ?? sorted.Snoozed }
     : (grouped ??
       (input.Inbox === null
         ? sorted
         : workingSplit(sorted, input.Inbox, input.Subagents, visible)));
-  const folders = preferences.GroupByProject
+  const foldered = input.Boring || preferences.GroupByProject;
+  const headed = input.Grouped && !input.Boring;
+  // Follows keepEmptyFolders in apps/web/src/components/Sidebar.tsx while boring.
+  const keepsEmpty = (folder: IProjectFolder) =>
+    scope.size === 0
+      ? !input.Boring || (folder.Project?.pinnedAt != null && folder.Project.archivedAt == null)
+      : scope.has(folder.ProjectId);
+  const folders = foldered
     ? orderFolders(
         projectFolders(
-          [...sorted.Pinned, ...waitingFirst(sorted.Active, input)],
+          input.Boring
+            ? bySend(sections.Active)
+            : [...sorted.Pinned, ...waitingFirst(sorted.Active, input)],
           input.Projects,
           hidden,
-        ).filter(
-          (folder) => scope.size === 0 || scope.has(folder.ProjectId) || folder.Threads.length > 0,
-        ),
+        ).filter((folder) => folder.Threads.length > 0 || keepsEmpty(folder)),
         input.ProjectSort,
         preferences.ProjectOrder,
         visible,
-      ).map((folder) => (input.Grouped ? { ...folder, Threads: together(folder.Threads) } : folder))
+      ).map((folder) => (headed ? { ...folder, Threads: together(folder.Threads) } : folder))
     : [];
   // A closed folder or shelf still lists the open thread, so its row doesn't vanish on settling it.
   const onlySelected = (threads: IWireThreadShell[]) =>
@@ -325,9 +336,9 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
     ? sidebarGroups({
         Places: [
           { Key: "pinned", Section: "pinned", Threads: sections.Pinned },
-          ...(preferences.GroupByProject
+          ...(foldered
             ? folders
-                .filter((folder) => !closed.has(folder.ProjectId))
+                .filter((folder) => headed && !closed.has(folder.ProjectId))
                 .map((folder) => ({
                   Key: `folder:${folder.ProjectId}`,
                   Section: null,
@@ -354,7 +365,7 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
     : null;
   const order = [
     ...sections.Pinned,
-    ...(preferences.GroupByProject
+    ...(foldered
       ? folders.flatMap((folder) =>
           closed.has(folder.ProjectId) ? onlySelected(folder.Threads) : folder.Threads,
         )

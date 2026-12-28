@@ -60,6 +60,7 @@ const layout = (
     },
     Older: null,
     Grouped: true,
+    Boring: false,
     ...input,
   });
 
@@ -131,6 +132,15 @@ describe("the sidebar's thread groups", () => {
     expect(heading.Whole.map(({ id }) => id).toSorted()).toEqual(["b1", "b2", "b3"]);
     expect(heading.Section).toBe("pinned");
     expect(pinTargets(heading, [...threads, elsewhere]).map(({ id }) => id)).toEqual(["b2"]);
+  });
+
+  it("have no heading in the boring sidebar's folders, and keep Pinned's", () => {
+    const held = layout(threads, {}, { Boring: true });
+    expect(drawn(held.Sections.Pinned, held)).toEqual(["pinned:b", "b2", "b1"]);
+    expect(held.Folders.map((folder) => drawn(folder.Threads, held))).toEqual([
+      ["lone", "a1", "a2"],
+    ]);
+    expect(held.Order).toEqual(["b2", "b1", "lone", "a1", "a2"]);
   });
 
   it("leave the list as it is while off", () => {

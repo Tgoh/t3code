@@ -337,7 +337,10 @@ const SidebarBody = () => {
     const held = menu();
     return held === null ? undefined : shellState().Threads[held.Id];
   };
-  const grouped = () => preferences().GroupByProject;
+  const boring = () => environmentState().Local.ClientSettings?.boringSidebarEnabled === true;
+  const twoLineRows = () =>
+    boring() && environmentState().Local.ClientSettings?.boringSidebarMultilineRows === true;
+  const grouped = () => boring() || preferences().GroupByProject;
   const closedFolders = createMemo(() => new Set(preferences().ClosedFolders));
   const projectSort = () => environmentProjectSort();
   const folders = createMemo(
@@ -363,7 +366,7 @@ const SidebarBody = () => {
   /** What a drop on a group's heading or a thread's row does to the threads' groups. */
   const groupDropAt = (target: HTMLElement, held: IDraggedThread[]) => {
     const groups = layout().Groups;
-    if (groups === null) return null;
+    if (groups === null || boring()) return null;
     const heading = groups.Headings[target.dataset.groupHeading ?? ""];
     const row = shellState().Threads[target.dataset.threadItem ?? ""];
     const over = heading ?? row;
@@ -719,6 +722,7 @@ const SidebarBody = () => {
         thread={thread}
         section={section}
         compact={compact || group() !== null}
+        twoLine={inFolder && twoLineRows()}
         showProvider={mixedProviders()}
         renaming={renaming() === thread.id}
         second={second()}
@@ -845,15 +849,17 @@ const SidebarBody = () => {
                   {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
                 </Show>
               </MenuItem>
-              <MenuSeparator />
-              <MenuCheckboxItem
-                checked={grouped()}
-                onCheckedChange={(checked) =>
-                  void dispatch(setPreferences, environment, { GroupByProject: checked })
-                }
-              >
-                Group by project
-              </MenuCheckboxItem>
+              <Show when={!boring()}>
+                <MenuSeparator />
+                <MenuCheckboxItem
+                  checked={grouped()}
+                  onCheckedChange={(checked) =>
+                    void dispatch(setPreferences, environment, { GroupByProject: checked })
+                  }
+                >
+                  Group by project
+                </MenuCheckboxItem>
+              </Show>
               <Show when={grouped()}>
                 <MenuSeparator />
                 <MenuGroup>

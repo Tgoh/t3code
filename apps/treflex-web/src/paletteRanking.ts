@@ -33,7 +33,7 @@ export type IPaletteIcon =
   | "issues"
   | "pull-requests"
   | "settings"
-  | "project-settings";
+  | "folder";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */

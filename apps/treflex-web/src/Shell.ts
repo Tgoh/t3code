@@ -1230,10 +1230,11 @@ function inboxFacts(
 
 /**
  * Project folders always split working threads from the rest; the flat list does while stock's
- * Working section setting is on.
+ * Working section setting is on. The boring sidebar never does.
  */
 export const splitsWorking = (selection: ISelection | undefined): boolean =>
   selection !== undefined &&
+  selection.ClientSettings?.boringSidebarEnabled !== true &&
   (selection.Preferences.GroupByProject ||
     (selection.ClientSettings?.sidebarWorkingShelfEnabled ?? true));
 
