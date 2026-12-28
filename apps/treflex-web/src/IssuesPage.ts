@@ -23,7 +23,6 @@ import {
   open,
   type OpenGenerator,
   openResource,
-  publishToNearest,
   type ResourceDeliveryOf,
 } from "treflex";
 import { createProvider } from "treflex-solid";
@@ -39,33 +38,12 @@ import {
   storeIssueViewsEffect,
 } from "./Infrastructure/issueList";
 import type { IIssueReference } from "./Infrastructure/issues";
-import type { IPullRequestReference } from "./Infrastructure/pullRequests";
-import { rememberedPanelEffect, rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import type { IWireProject } from "./Infrastructure/wire";
-import { getDefaultIssuePanel, type IIssuePanel, issueKey, loadIssue, showIssue } from "./Issue";
-import {
-  followPullRequest,
-  getDefaultPullRequestPanel,
-  type IPullRequestPanel,
-  pullRequestKey,
-  unfollowPullRequest,
-} from "./PullRequest";
-import {
-  bringForward,
-  getDefaultRightPanel,
-  hidePanel,
-  type IRightPanel,
-  issuesOf,
-  movedOrder,
-  openSurface,
-  pullRequestsOf,
-  removeSurfaces,
-  shownSurface,
-  surfaceId,
-  surfaceOf,
-} from "./RightPanel";
+import { type IIssuePanel, loadIssue, showIssue } from "./Issue";
+import { followFront, type IPagePanel, restoredPagePanel } from "./PagePanel";
+import { shownSurface } from "./RightPanel";
 import { issueListPreferences, type IssueListPreferences } from "./stockFiles";
 
 // Follows apps/web/src/components/issue/IssuesPage.tsx, for one environment.
@@ -74,14 +52,7 @@ declare module "treflex" {
   interface ResourceRegistry {
     "Issues/Due": { type: "issueListDue" };
   }
-  interface MessageRegistry {
-    /** Which issue shows beside the page's list, or none. */
-    "Issues/Shown": { Reference: IIssueReference | null };
-  }
 }
-
-/** Stands for a thread's id where the device remembers panels. */
-const PANEL_ID = "issues";
 
 const PAGE_SIZE = 50;
 const TYPING_MS = 300;
@@ -103,7 +74,7 @@ export interface IIssuesPage extends Entity<IIssuesPage> {
   /** The searches, filters and orders saved under a name on this device. */
   Views: ISavedIssueView[];
   /** The issues, and the pull requests they led to, open beside the list. */
-  Panel: IRightPanel;
+  Panel: IPagePanel;
 }
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -269,7 +240,7 @@ const Due = action(function* Due(
 /** Makes the page as this device left it: its filters and tabs. */
 export function* restoredIssues(environmentId: string): ActionGenerator<IIssuesPage> {
   const preferences = yield* storedIssuePreferencesEffect();
-  const page = yield* entity<IIssuesPage>({
+  return yield* entity<IIssuesPage>({
     EnvironmentId: environmentId,
     Shown: false,
     Preferences: preferences,
@@ -278,30 +249,8 @@ export function* restoredIssues(environmentId: string): ActionGenerator<IIssuesP
     Error: null,
     LoadingMore: null,
     Views: yield* storedIssueViewsEffect(),
-    Panel: getDefaultRightPanel(),
+    Panel: yield* restoredPagePanel(environmentId, "issues"),
   });
-  const held = yield* rememberedPanelEffect({ ThreadId: PANEL_ID });
-  if (held === null) return page;
-  for (const surface of held.Surfaces) {
-    if (surface.Kind === "issue") {
-      const { Reference, Url, DisplayKey } = surface;
-      const panel = getDefaultIssuePanel(environmentId, Reference, Url, DisplayKey);
-      page.Panel.Surfaces.push({ Kind: "issue", Panel: yield* entity<IIssuePanel>(panel) });
-    } else if (surface.Kind === "pullRequest") {
-      const { Reference, Url, Tab } = surface;
-      const panel = getDefaultPullRequestPanel(environmentId, Reference, Url, false, Tab);
-      page.Panel.Surfaces.push({
-        Kind: "pullRequest",
-        Panel: yield* entity<IPullRequestPanel>(panel),
-      });
-    }
-  }
-  const front = surfaceOf(page.Panel, held.FrontId) ?? page.Panel.Surfaces[0];
-  page.Panel.FrontId = front === undefined ? null : surfaceId(front);
-  page.Panel.Open = held.Open && front !== undefined;
-  page.Panel.Maximized = held.Maximized;
-  page.Panel.Width = held.Width;
-  return page;
 }
 
 /**
@@ -314,11 +263,12 @@ export const openIssues = action(function* openIssues(
 ): ActionGenerator {
   if (!draft.Shown) {
     draft.Shown = true;
+    draft.Panel.Live = true;
     yield* openResource(draft, "Issues/Due", { type: "issueListDue", action: Due, params: {} });
   }
   if (!connected) return;
   draft.LoadingMore = null;
-  yield* followShown(draft);
+  yield* followFront(draft.Panel);
   yield* handOff(readIssues(draft, false));
 });
 
@@ -326,8 +276,9 @@ export const openIssues = action(function* openIssues(
 export const leaveIssues = action(function* leaveIssues(draft: IIssuesPage): ActionGenerator {
   if (!draft.Shown) return;
   draft.Shown = false;
+  draft.Panel.Live = false;
   yield* closeResource(draft, "Issues/Due");
-  yield* followShown(draft);
+  yield* followFront(draft.Panel);
 });
 
 /** The issue on screen beside the list. */
@@ -336,152 +287,11 @@ export function shownIssue(page: IIssuesPage): IIssuePanel | null {
   return shown?.Kind === "issue" ? shown.Panel : null;
 }
 
-function* followShown(draft: IIssuesPage): ActionGenerator {
-  const shown = draft.Shown ? shownSurface(draft.Panel) : null;
-  for (const panel of pullRequestsOf(draft.Panel))
-    if (shown?.Kind !== "pullRequest" || shown.Panel !== panel) yield* unfollowPullRequest(panel);
-  if (shown?.Kind === "pullRequest") yield* followPullRequest(shown.Panel);
-  else if (shown?.Kind === "issue") yield* showIssue(shown.Panel);
+/** The issue on screen beside the list, as the address names it. */
+export function selectedIssue(page: IIssuesPage): IIssueReference | null {
+  const shown = shownIssue(page);
+  return shown === null ? null : { ...shown.Reference };
 }
-
-const rememberedTabs = ({ Surfaces }: IRightPanel) =>
-  Surfaces.flatMap((surface) => {
-    if (surface.Kind === "issue") {
-      const { Reference, Url, DisplayKey, Detail } = surface.Panel;
-      return {
-        Kind: "issue" as const,
-        Reference: { ...Reference },
-        Url,
-        DisplayKey: Detail?.displayKey ?? DisplayKey,
-      };
-    }
-    if (surface.Kind !== "pullRequest") return [];
-    const { Reference, Url, FromList, Tab } = surface.Panel;
-    return { Kind: "pullRequest" as const, Reference: { ...Reference }, Url, FromList, Tab };
-  });
-
-function* storeTabs(draft: IIssuesPage): ActionGenerator {
-  const { Open, Maximized, Width, FrontId } = draft.Panel;
-  const tabs = rememberedTabs(draft.Panel);
-  yield* rememberPanelEffect({
-    ThreadId: PANEL_ID,
-    Panel:
-      tabs.length === 0 && Width === null
-        ? null
-        : { Open, Maximized, Width, FrontId, Surfaces: tabs },
-  });
-}
-
-function* tabsChanged(draft: IIssuesPage): ActionGenerator {
-  yield* storeTabs(draft);
-  yield* followShown(draft);
-  const shown = shownIssue(draft);
-  yield* publishToNearest(draft, "Issues/Shown", {
-    Reference: shown === null ? null : { ...shown.Reference },
-  });
-}
-
-/** Puts an issue in front, in the tab that has it or a new one, before the page shows. */
-export function* placeIssue(
-  draft: IIssuesPage,
-  reference: IIssueReference,
-  url: string | null,
-  displayKey: string,
-): ActionGenerator {
-  const key = issueKey(reference);
-  const panel =
-    issuesOf(draft.Panel).find((tab) => issueKey(tab.Reference) === key) ??
-    (yield* entity<IIssuePanel>(
-      getDefaultIssuePanel(draft.EnvironmentId, reference, url, displayKey),
-    ));
-  openSurface(draft.Panel, { Kind: "issue", Panel: panel });
-  yield* storeTabs(draft);
-}
-
-export const openPageIssue = action(function* openPageIssue(
-  draft: IIssuesPage,
-  reference: IIssueReference,
-  url: string | null,
-  displayKey: string,
-): ActionGenerator {
-  yield* placeIssue(draft, reference, url, displayKey);
-  yield* tabsChanged(draft);
-});
-
-/** Shows a pull request an issue names, in the tab that has it or a new one. */
-export const openPagePullRequest = action(function* openPagePullRequest(
-  draft: IIssuesPage,
-  reference: IPullRequestReference,
-  url: string | null,
-): ActionGenerator {
-  const key = pullRequestKey(reference);
-  const panel =
-    pullRequestsOf(draft.Panel).find((tab) => pullRequestKey(tab.Reference) === key) ??
-    (yield* entity<IPullRequestPanel>(
-      getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, false),
-    ));
-  openSurface(draft.Panel, { Kind: "pullRequest", Panel: panel });
-  yield* tabsChanged(draft);
-});
-
-export const showIssueTab = action(function* showIssueTab(
-  draft: IIssuesPage,
-  id: string,
-): ActionGenerator {
-  if (surfaceOf(draft.Panel, id) === null) return;
-  bringForward(draft.Panel, id);
-  yield* tabsChanged(draft);
-});
-
-export const closeIssueTabs = action(function* closeIssueTabs(
-  draft: IIssuesPage,
-  ids: string[],
-): ActionGenerator {
-  for (const id of ids) {
-    const surface = surfaceOf(draft.Panel, id);
-    if (surface?.Kind === "pullRequest") yield* unfollowPullRequest(surface.Panel);
-  }
-  removeSurfaces(draft.Panel, ids);
-  if (!draft.Panel.Open) draft.Panel.Maximized = false;
-  yield* tabsChanged(draft);
-});
-
-export const moveIssueTabs = action(function* moveIssueTabs(
-  draft: IIssuesPage,
-  ids: string[],
-  targetId: string,
-): ActionGenerator {
-  const order = movedOrder(draft.Panel.Surfaces.map(surfaceId), ids, targetId);
-  if (order === null) return;
-  draft.Panel.Surfaces = order.map((id) => surfaceOf(draft.Panel, id)!);
-  yield* storeTabs(draft);
-});
-
-/** Hides the tabs, or brings back the ones that were open. */
-export const toggleIssuesPanel = action(function* toggleIssuesPanel(
-  draft: IIssuesPage,
-): ActionGenerator {
-  if (draft.Panel.Open) hidePanel(draft.Panel);
-  else if (draft.Panel.FrontId !== null) draft.Panel.Open = true;
-  yield* tabsChanged(draft);
-});
-
-export const maximizeIssuesPanel = action(function* maximizeIssuesPanel(
-  draft: IIssuesPage,
-): ActionGenerator {
-  if (draft.Panel.FrontId === null) return;
-  draft.Panel.Maximized = !(draft.Panel.Open && draft.Panel.Maximized);
-  draft.Panel.Open = true;
-  yield* tabsChanged(draft);
-});
-
-export const resizeIssuesPanel = action(function* resizeIssuesPanel(
-  draft: IIssuesPage,
-  width: number,
-): ActionGenerator {
-  draft.Panel.Width = width;
-  yield* storeTabs(draft);
-});
 
 function* storeViews(draft: IIssuesPage, views: ISavedIssueView[]): ActionGenerator<boolean> {
   if (yield* storeIssueViewsEffect({ Views: plain(views) })) {

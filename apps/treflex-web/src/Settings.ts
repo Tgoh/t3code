@@ -67,7 +67,8 @@ import {
 } from "./Infrastructure/settings";
 import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
-import { leaveIssues, openIssues, placeIssue, restoredIssues, shownIssue } from "./IssuesPage";
+import { leaveIssues, openIssues, restoredIssues, selectedIssue } from "./IssuesPage";
+import { placePageIssue, placePagePull } from "./PagePanel";
 import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
 import { followStorage, getDefaultMaintenancePage, type IMaintenancePage } from "./MaintenancePage";
 import {
@@ -80,7 +81,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
-import { leavePulls, openPulls, placePull, pullOf, restoredPulls } from "./PullRequestsPage";
+import { leavePulls, openPulls, restoredPulls, selectedPull } from "./PullRequestsPage";
 import {
   isProviderUpdateActive,
   type IProviderUpdateRun,
@@ -211,10 +212,9 @@ function* placeIssues(
 ): ActionGenerator<IIssuesView> {
   draft.Local.IssuesPage ??= yield* restoredIssues(draft.EnvironmentId);
   const page = draft.Local.IssuesPage;
-  if (Selected !== null) yield* placeIssue(page, Selected, null, Selected.Key);
+  if (Selected !== null) yield* placePageIssue(page.Panel, Selected, null, Selected.Key);
   yield* handOff(openIssues(page, draft.Replica.Config !== null));
-  const shown = shownIssue(page);
-  return { Kind: "issues", Selected: shown === null ? null : { ...shown.Reference } };
+  return { Kind: "issues", Selected: selectedIssue(page) };
 }
 
 /** Whether the server can list issues, or null until its config is read. */
@@ -227,10 +227,9 @@ export function* issuesOn(draft: IEnvironment): SelectorGenerator<boolean | null
 function* placePulls(draft: IEnvironment, { Selected }: IPullsView): ActionGenerator<IPullsView> {
   draft.Local.PullRequestsPage ??= yield* restoredPulls(draft.EnvironmentId);
   const page = draft.Local.PullRequestsPage;
-  if (Selected !== null) yield* placePull(page, Selected, null);
+  if (Selected !== null) yield* placePagePull(page.Panel, Selected, null);
   yield* handOff(openPulls(page));
-  const shown = pullOf(page);
-  return { Kind: "pulls", Selected: shown === null ? null : { ...shown.Reference } };
+  return { Kind: "pulls", Selected: selectedPull(page) };
 }
 
 /** Makes the shown page's entity and removes the other's, returning whether it made one. */

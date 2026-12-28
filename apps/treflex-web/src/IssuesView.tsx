@@ -1,10 +1,10 @@
 // Follows apps/web/src/components/issue/IssuesPage.tsx, for one environment.
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, Match, onSettled, Show, Switch } from "solid-js";
+import { createMemo, Match, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import Environment, { activeProjects } from "./Environment";
-import { ArrowDownUp, CircleDot, PanelRight, Plug2 } from "./icons";
+import { ArrowDownUp, CircleDot, Plug2 } from "./icons";
 import { issueKey } from "./Issue";
 import {
   ISSUE_SORTS,
@@ -16,39 +16,28 @@ import {
 import { IssueOpener, IssuePanel } from "./IssuePanel";
 import { entryReference, IssueRows } from "./IssueRows";
 import IssuesPage, {
-  closeIssueTabs,
   hiddenProjects,
   type IIssuesPage,
   type IIssuesPatch,
   issueGroups,
   issueListOf,
   loadMoreIssues,
-  maximizeIssuesPanel,
-  moveIssueTabs,
-  openPageIssue,
-  openPagePullRequest,
   readIssues,
   refreshIssues,
-  resizeIssuesPanel,
   setIssuePreferences,
   shownIssue,
-  showIssueTab,
   submitIssueSearch,
-  toggleIssuesPanel,
 } from "./IssuesPage";
 import { OptionMenu } from "./ListFilters";
 import { ListSearchField } from "./ListSearchField";
 import { ListGhost, ListUnavailable } from "./ListStates";
-import { useNavigation } from "./navigation";
+import { openPageIssue, openPagePull } from "./PagePanel";
+import { PagePanelFrame, PagePanelToggle } from "./PagePanelFrame";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
 import { shownSurface } from "./RightPanel";
-import { RIGHT_PANEL_COLUMN, RIGHT_PANEL_MAXIMIZED, RIGHT_PANEL_SHEET } from "./RightPanelFrame";
-import { RightPanelRail } from "./RightPanelRail";
-import { PanelTabs, PULL_REQUEST_TABS } from "./RightPanelTabs";
-import { panelBasis } from "./rightPanelWidth";
+import { PULL_REQUEST_TABS } from "./RightPanelTabs";
 import { issuesOn } from "./Settings";
-import { withShortcut } from "./keybindings";
 import { SidebarToggle } from "./Sidebar";
 import { Button } from "./ui/Button";
 import {
@@ -61,9 +50,6 @@ import {
 } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { RefreshIcon } from "./ui/RefreshIcon";
-import { SheetBackdrop } from "./ui/Sheet";
-import { Toggle } from "./ui/Toggle";
-import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 
 const TABS: typeof PULL_REQUEST_TABS = {
   ...PULL_REQUEST_TABS,
@@ -169,7 +155,7 @@ function List() {
               onSelect={(entry) =>
                 void dispatch(
                   openPageIssue,
-                  page,
+                  pageState().Panel,
                   entryReference(entry),
                   entry.url,
                   entry.displayKey,
@@ -244,8 +230,6 @@ function Toolbar() {
 function ListColumn() {
   const page = useProvider(IssuesPage);
   const pageState = useEntity(page);
-  const dispatch = useDispatch();
-  const navigation = useNavigation();
   const panel = () => pageState().Panel;
   const away = () => panel().Open && panel().Maximized;
   return (
@@ -258,28 +242,7 @@ function ListColumn() {
         <div class={BREADCRUMB}>
           <h1 class={CRUMB_TITLE}>Issues</h1>
         </div>
-        <Show when={!panel().Open}>
-          <span
-            class="inline-flex shrink-0"
-            data-tip={
-              panel().FrontId === null
-                ? "Select an issue first"
-                : withShortcut("Toggle right panel", navigation.shortcut("rightPanel.toggle"))
-            }
-            data-tip-side="bottom"
-          >
-            <Toggle
-              variant="ghost"
-              size="sm"
-              pressed={false}
-              aria-label="Toggle right panel"
-              disabled={panel().FrontId === null}
-              onClick={() => void dispatch(toggleIssuesPanel, page)}
-            >
-              <PanelRight class="size-4" />
-            </Toggle>
-          </span>
-        </Show>
+        <PagePanelToggle panel={panel()} emptyTip="Select an issue first" />
       </PageHeader>
       <div class="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
         <div class="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-4 px-5 pt-6 pb-12 sm:px-6">
@@ -291,95 +254,37 @@ function ListColumn() {
   );
 }
 
-/** The issues open beside the list, in tabs, with the pull requests they led to. */
-function IssuesPanel(props: { sheet: boolean }) {
-  const page = useProvider(IssuesPage);
-  const pageState = useEntity(page);
-  const dispatch = useDispatch();
-  const [dragWidth, setDragWidth] = createSignal<number | null>(null);
-  const panel = () => pageState().Panel;
-  const half = Math.floor(window.innerWidth / 2);
-  const column = () => !panel().Maximized && !props.sheet;
-  const pullRequest = () => {
-    const shown = shownSurface(panel());
-    return shown?.Kind === "pullRequest" ? shown.Panel : null;
-  };
-  const resized = (next: number | null) => {
-    if (next === null) return setDragWidth(null);
-    void dispatch(resizeIssuesPanel, page, next).finally(() => setDragWidth(null));
-  };
-  return (
-    <aside
-      ref={enterPanel}
-      aria-label={pullRequest() === null ? "Issue" : "Pull request"}
-      class={
-        panel().Maximized
-          ? RIGHT_PANEL_MAXIMIZED
-          : props.sheet
-            ? RIGHT_PANEL_SHEET
-            : RIGHT_PANEL_COLUMN
-      }
-      style={{
-        "flex-basis": column() ? panelBasis(dragWidth() ?? panel().Width ?? half) : undefined,
-      }}
-    >
-      <Show when={column()}>
-        <RightPanelRail onResize={setDragWidth} onDone={resized} />
-      </Show>
-      <PanelTabs
-        owner={page.$Id}
-        panel={panel()}
-        info={TABS}
-        sheet={props.sheet}
-        onShow={(id) => void dispatch(showIssueTab, page, id)}
-        onClose={(ids) => void dispatch(closeIssueTabs, page, ids)}
-        onKeep={() => {}}
-        onMove={(ids, targetId) => dispatch(moveIssueTabs, page, ids, targetId)}
-        onMaximize={() => void dispatch(maximizeIssuesPanel, page)}
-        onHide={() => void dispatch(toggleIssuesPanel, page)}
-      />
-      <Show when={shownIssue(pageState())} keyed>
-        {(shown) => <IssuePanel panel={shown} />}
-      </Show>
-      <Show when={pullRequest()} keyed>
-        {(shown) => <PullRequestPanel panel={shown} />}
-      </Show>
-    </aside>
-  );
-}
-
 function PageBody() {
   const page = useProvider(IssuesPage);
   const pageState = useEntity(page);
   const dispatch = useDispatch();
-  const narrow = createMediaQuery(PANEL_SHEET_QUERY);
-  const sheet = () => narrow() && !pageState().Panel.Maximized;
-  const [motion, setMotion] = createSignal(false);
-  onSettled(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => setMotion(true)));
-  });
+  const panel = () => pageState().Panel;
+  const pullRequest = () => {
+    const shown = shownSurface(panel());
+    return shown?.Kind === "pullRequest" ? shown.Panel : null;
+  };
   return (
     <Threadless value={true}>
       <IssueOpener
         value={{
           Issue: (reference, url, displayKey) =>
-            void dispatch(openPageIssue, page, reference, url, displayKey),
-          PullRequest: (reference, url) => void dispatch(openPagePullRequest, page, reference, url),
+            void dispatch(openPageIssue, panel(), reference, url, displayKey),
+          PullRequest: (reference, url) => void dispatch(openPagePull, panel(), reference, url),
         }}
       >
-        <div class={["relative flex h-full min-h-0", { "panel-motion": motion() }]}>
-          <Show when={sheet() && pageState().Panel.Open}>
-            <SheetBackdrop
-              contained
-              ref={enterPanel}
-              onClick={() => void dispatch(toggleIssuesPanel, page)}
-            />
+        <PagePanelFrame
+          panel={panel()}
+          label={pullRequest() === null ? "Issue" : "Pull request"}
+          info={TABS}
+          list={<ListColumn />}
+        >
+          <Show when={shownIssue(pageState())} keyed>
+            {(shown) => <IssuePanel panel={shown} />}
           </Show>
-          <ListColumn />
-          <Show when={pageState().Panel.Open}>
-            <IssuesPanel sheet={sheet()} />
+          <Show when={pullRequest()} keyed>
+            {(shown) => <PullRequestPanel panel={shown} />}
           </Show>
-        </div>
+        </PagePanelFrame>
       </IssueOpener>
     </Threadless>
   );

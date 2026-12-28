@@ -15,9 +15,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { implementation, type ResourceImplementation } from "treflex";
 
-import { errorText } from "../errorText";
 import { inEnvironment, onceConnected } from "./commandsImpl";
 import { followLive } from "./followItems";
+import { orderedWrites } from "./orderedWrites";
 import {
   actOnPullRequestEffect,
   commentOnPullRequestEffect,
@@ -40,7 +40,7 @@ import {
   reviewPullRequestEffect,
   updatePullRequestEffect,
 } from "./pullRequests";
-import { isServerError, serverFailure } from "./serverError";
+import { isServerError } from "./serverError";
 import { onReturn } from "./sourceControl";
 
 const refOf = (reference: IPullRequestReference) => ({
@@ -52,23 +52,7 @@ const refOf = (reference: IPullRequestReference) => ({
 
 const allowed = Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void });
 
-const lastWrite = new Map<string, Promise<unknown>>();
-
-/**
- * Sends a change once the ones before it are answered, so a host applies them in order. An answer
- * this client can't read is a failure like any other: thrown as a bug, it would leave the button
- * that sent the change waiting for good.
- */
-function write<A, E>(...args: Parameters<typeof inEnvironment<A, E>>): Promise<A> {
-  const [environmentId] = args;
-  const send = () =>
-    inEnvironment(...args).catch((error: unknown) => {
-      throw isServerError(error) ? error : serverFailure(errorText(error), { cause: error });
-    });
-  const sent = (lastWrite.get(environmentId) ?? Promise.resolve()).then(send, send);
-  lastWrite.set(environmentId, sent);
-  return sent;
-}
+const write = orderedWrites();
 
 const isOperationError = Schema.is(PullRequestOperationError);
 
