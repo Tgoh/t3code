@@ -1988,6 +1988,13 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   },
   { Id: "voiceModel", Title: "Model", Page: "voice", Description: "Speech transcription download" },
   {
+    Id: "speechModels",
+    Title: "Transcription models",
+    Page: "voice",
+    Description:
+      "Speech voice stt download whisper parakeet canary moonshine accuracy speed benchmark languages",
+  },
+  {
     Id: "speechDictionary",
     Title: "Your dictionary",
     Page: "voice",

@@ -336,7 +336,7 @@ Dictation transcribes on this client's own server with a local model, as stock's
 - The cloud services are tested against stand-in answers only, never with a real key, so what each one accepts and returns is unproven here.
 - Silence filtering stays switchable with OpenAI, which handles silence itself; stock disables the switch and says so.
 - OpenRouter's model list doesn't stop dictation when it no longer has the chosen model: Voice settings says so, and the server refuses the recording.
-- No model browser: comparing, searching, linking and removing models.
+- The list of models under Advanced has no "Test model" button on the one in use, which records a sentence and shows what it heard. The Model row above still picks and downloads models from its own menu, where stock's row only names the one in use. Sizes are in decimal MB and GB, where stock divides by 1024 and calls it MB.
 - Until someone picks a mode, the dictation shortcut toggles. Stock starts on Auto, where a tap toggles and holding records until it's let go.
 - Microphones are reordered with the arrow buttons only; stock's can also be dragged.
 - A project's dictionary is on its page in Projects, where stock picks the project at the top of Voice. Stock can also give a project its own cleanup model there; here that model is set for the whole server.

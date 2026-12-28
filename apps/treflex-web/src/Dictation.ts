@@ -335,7 +335,10 @@ export const startDictation = action(function* startDictation(
   }
   const asked = yield* askList(draft.Local.Dictation);
   const [read, list] = yield* open(
-    parallel(attempt(voiceStatusEffect(), ServerError), attempt(voiceModelsEffect(), ServerError)),
+    parallel(
+      attempt(voiceStatusEffect(), ServerError),
+      attempt(voiceModelsEffect({ Benchmarks: false }), ServerError),
+    ),
   );
   const dictation = draft.Local.Dictation;
   const [unread, status] = read;
