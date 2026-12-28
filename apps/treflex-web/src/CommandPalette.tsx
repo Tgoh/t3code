@@ -57,10 +57,14 @@ import {
   GitPullRequestArrow,
   Link2,
   MessageSquare,
+  Monitor,
+  Moon,
+  Palette,
   PenLine,
   Search,
   Settings,
   SquarePen,
+  Sun,
   TextSearch,
   Workflow,
 } from "./icons";
@@ -81,6 +85,8 @@ import Shell, {
   subagentRequests,
   type IShell,
 } from "./Shell";
+import { ThemeCircle } from "./ThemePreview";
+import { CHANGE_THEME, useThemePaletteItems } from "./themePaletteItems";
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
@@ -128,6 +134,10 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   "pull-requests": () => <GitPullRequestArrow class={ITEM_ICON_CLASS} />,
   settings: () => <Settings class={ITEM_ICON_CLASS} />,
   "project-settings": () => <Folder class={ITEM_ICON_CLASS} />,
+  theme: () => <Palette class={ITEM_ICON_CLASS} />,
+  appearance: () => <Monitor class={ITEM_ICON_CLASS} />,
+  light: () => <Sun class={ITEM_ICON_CLASS} />,
+  dark: () => <Moon class={ITEM_ICON_CLASS} />,
 };
 
 const PROJECT_SETTINGS_TERMS = [
@@ -158,6 +168,22 @@ const PULL_REQUEST_TERMS = [
 ];
 
 const NEW_THREAD_IN = "action:new-thread-in";
+
+const OPENED_LISTS: readonly { View: IPaletteView; Item: IPaletteItem }[] = [
+  {
+    View: "new-thread-in",
+    Item: {
+      Value: NEW_THREAD_IN,
+      Title: "New thread in...",
+      SearchTerms: [],
+      Icon: "new-thread",
+    },
+  },
+  {
+    View: "change-theme",
+    Item: { Value: CHANGE_THEME, Title: "Change theme", SearchTerms: [], Icon: "theme" },
+  },
+];
 
 const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const environment = useProvider(Environment);
@@ -266,6 +292,13 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
     { Value: "new-thread-in", Label: "Projects", Items: newThreadInItems() },
   ];
 
+  const themeItems = useThemePaletteItems(run);
+  /** The nested lists a shortcut can open straight into. */
+  const listed: Record<string, () => IPaletteGroup[]> = {
+    [NEW_THREAD_IN]: newThreadInGroups,
+    [CHANGE_THEME]: themeItems.themeGroups,
+  };
+
   const actionItems = createMemo((): IPaletteItem[] => {
     const items: IPaletteItem[] = [];
     const target = environmentCurrentProjectId();
@@ -324,6 +357,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
       ],
       Icon: "add-project",
     });
+    items.push(...themeItems.actions());
     if (shellState().Threads[selected() ?? ""] !== undefined) {
       run("action:rename-thread", () => navigation.renameThread());
       items.push({
@@ -432,19 +466,9 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   });
 
   const [stack, setStack] = createSignal<Array<{ Item: IPaletteItem; ParentQuery: string }>>(
-    props.view === "new-thread-in"
-      ? [
-          {
-            Item: {
-              Value: NEW_THREAD_IN,
-              Title: "New thread in...",
-              SearchTerms: [],
-              Icon: "new-thread",
-            },
-            ParentQuery: "",
-          },
-        ]
-      : [],
+    OPENED_LISTS.flatMap(({ View, Item }) =>
+      View === props.view ? [{ Item, ParentQuery: "" }] : [],
+    ),
   );
   const submenu = () => stack().at(-1) ?? null;
   const [query, setQuery] = createSignal("");
@@ -502,12 +526,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   };
   const groups = createMemo(() => {
     const held = submenu();
-    const current =
-      held === null
-        ? null
-        : held.Item.Value === NEW_THREAD_IN
-          ? newThreadInGroups()
-          : (held.Item.Submenu ?? []);
+    const current = held === null ? null : (listed[held.Item.Value]?.() ?? held.Item.Submenu ?? []);
     return filterPalette({
       groups: current ?? rootGroups(actionItems(), threadItems(), `thread:${selected() ?? ""}`),
       query: query(),
@@ -865,6 +884,22 @@ function PaletteRow(props: {
             )}
           </Show>
         </>
+      }
+      trailing={
+        <Show when={props.item.Current === true || props.item.Swatches}>
+          <span class="flex shrink-0 items-center gap-2">
+            <Show when={props.item.Current === true}>
+              <span class="text-xs text-muted-foreground/70">Current</span>
+            </Show>
+            <Show when={props.item.Swatches}>
+              {(swatches) => (
+                <span class="flex items-center gap-1" aria-hidden="true">
+                  <For each={swatches()}>{(preview) => <ThemeCircle preview={preview} dot />}</For>
+                </span>
+              )}
+            </Show>
+          </span>
+        </Show>
       }
       titleLeading={
         <Show when={props.item.ThreadId}>

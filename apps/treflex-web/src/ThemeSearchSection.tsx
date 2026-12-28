@@ -110,7 +110,7 @@ export function ThemeSearchSection(props: {
   return (
     <section class="space-y-3" aria-labelledby={id}>
       <div>
-        <h3 class="m-0 text-sm font-medium" id={id}>
+        <h3 class="text-sm font-medium" id={id}>
           Search community themes
         </h3>
         <p class="mx-0 mt-0.5 mb-0 text-xs text-muted-foreground">
@@ -148,7 +148,7 @@ export function ThemeSearchSection(props: {
       <Show when={!searching() || heldState().Results !== null}>
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-            <p class="m-0 text-xs text-muted-foreground">Popular</p>
+            <p class="text-xs text-muted-foreground">Popular</p>
             <For each={SUGGESTED}>
               {(suggestion) => (
                 <Button
@@ -167,7 +167,7 @@ export function ThemeSearchSection(props: {
           </div>
           <Show when={(heldState().Results?.length ?? 0) > 0}>
             <div class="flex shrink-0 items-center justify-end gap-2">
-              <p class="m-0 text-xs text-muted-foreground">Sort</p>
+              <p class="text-xs text-muted-foreground">Sort</p>
               <Select
                 value={sort()}
                 disabled={busy()}
@@ -221,7 +221,7 @@ export function ThemeSearchSection(props: {
             when={results().length > 0}
             fallback={
               <div class="flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed text-center">
-                <p class="m-0 text-sm font-medium">No supported open-source themes found</p>
+                <p class="text-sm font-medium">No supported open-source themes found</p>
                 <p class="mx-0 mt-1 mb-0 text-xs text-muted-foreground">Try a broader search.</p>
               </div>
             }
@@ -317,16 +317,16 @@ function ExtensionCard(props: {
           </Show>
         </div>
         <div class="min-w-0 flex-1">
-          <h4 dir="auto" class="m-0 truncate text-sm font-medium">
+          <h4 dir="auto" class="truncate text-sm font-medium">
             {props.extension.name}
           </h4>
-          <p class="m-0 truncate text-xs text-muted-foreground">
+          <p class="truncate text-xs text-muted-foreground">
             {props.extension.publisher} · {downloads.format(props.extension.downloadCount)}{" "}
             {props.extension.downloadCount === 1 ? "download" : "downloads"}
           </p>
         </div>
       </div>
-      <p dir="auto" class="m-0 line-clamp-2 min-h-8 text-xs leading-4 text-muted-foreground">
+      <p dir="auto" class="line-clamp-2 min-h-8 text-xs leading-4 text-muted-foreground">
         {props.extension.description || "A community color theme for your editor."}
       </p>
       <div class="mt-auto flex items-center justify-between gap-2">

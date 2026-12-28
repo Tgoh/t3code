@@ -20,6 +20,7 @@ import {
   rowDescription,
   rowReset,
   searchSettings,
+  selectOptions,
   SETTINGS_SECTIONS,
   settingRows,
   settingsPageOf,
@@ -48,6 +49,8 @@ const held = (
   Server: server,
   Client: client,
   Capabilities: capabilities as unknown as IServerCapabilities,
+  Stage: "dev",
+  ThemeShowsArt: true,
 });
 
 const decodePatch = Schema.decodeUnknownSync(Schema.toCodecJson(ClientServerSettingsPatch));
@@ -78,7 +81,7 @@ describe("settings rows", () => {
   it("offer only values the schema accepts in each select", () => {
     for (const entry of settingRows()) {
       if (entry.Control.Kind !== "select") continue;
-      for (const option of entry.Control.Options) {
+      for (const option of selectOptions(entry.Control, held())) {
         const write = entry.Write(option.Value, held());
         if (write.Store === "server")
           expect(() => decodePatch(write.Patch), entry.Id).not.toThrow();
@@ -159,7 +162,7 @@ describe("settings rows", () => {
     expect(idle.Write("onReturn", booleanOnly).Patch).toEqual({ compactIdleThreads: false });
     const never =
       idle.Control.Kind === "select"
-        ? idle.Control.Options.find((option) => option.Value === "off")
+        ? selectOptions(idle.Control, modern).find((option) => option.Value === "off")
         : undefined;
     expect(
       [modern, modeInLegacyField, booleanOnly].map((entry) => never?.Disabled?.(entry)),
@@ -221,7 +224,7 @@ describe("settings rows", () => {
   });
 
   it("show the server rows as unavailable before the config arrives", () => {
-    const waiting = { Server: null, Client: clientSettings(), Capabilities: null };
+    const waiting = { ...held(), Server: null, Capabilities: null };
     expect(row("ghqCloneLayout").Read(waiting)).toBeNull();
     expect(row("worktreeAfterDays").Read(waiting)).toBeNull();
     expect(unsupportedNote(cleanup(), waiting)).toBeNull();

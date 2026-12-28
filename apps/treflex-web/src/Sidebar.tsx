@@ -90,6 +90,7 @@ import {
   toggleSelected,
 } from "./threadSelection";
 import { modelDisplay } from "./ThreadSession";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { CollapsibleSectionHeader } from "./ui/CollapsibleSectionHeader";
 import {
@@ -129,6 +130,7 @@ import {
   setProjectHidden,
   fillSettled,
   showMoreSettled,
+  shownStage,
   sidebarLayout,
   toggleFolder,
   toggleProjectScope,
@@ -216,11 +218,14 @@ function SidebarHeaderButton(props: Parameters<typeof SidebarMenuButton>[0]) {
 export function SidebarToggle(props: { inSidebar?: boolean }) {
   const sidebar = useSidebarSheet();
   const navigation = useNavigation();
+  const stage = useSelect(shownStage, useProvider(Environment));
   const shown = () => (props.inSidebar === true ? true : sidebar.sheet() || sidebar.collapsed());
   return (
     <Show when={shown()}>
       <Button
-        variant={props.inSidebar === true ? "media-navigation-inline" : "ghost"}
+        variant={
+          props.inSidebar === true && stage().Art !== null ? "media-navigation-inline" : "ghost"
+        }
         size="icon-titlebar"
         class={
           props.inSidebar === true
@@ -243,6 +248,7 @@ const SidebarBody = () => {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
+  const stage = useSelect(shownStage, environment);
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
   const environmentDraftCards = useSelect(draftCards, environment);
   const loadingSettled = useInFlight(fillSettled, () => environmentState());
@@ -660,18 +666,39 @@ const SidebarBody = () => {
     >
       <div class={sheet.sheet() ? "contents" : SIDEBAR_COLUMN_SURFACE} data-app-sidebar>
         <header class="relative flex h-(--workspace-topbar-height) flex-none items-center px-3">
-          <div
-            class={`pointer-events-none absolute top-0 right-0 left-[calc(-1*env(safe-area-inset-left))] h-20 overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_55%,transparent_92%)] after:absolute after:inset-0 after:content-[''] ${STAGE_FADE}`}
-          >
-            <StageArt />
-          </div>
+          <Show when={stage().Art}>
+            {(art) => (
+              <div
+                class={`pointer-events-none absolute top-0 right-0 left-[calc(-1*env(safe-area-inset-left))] h-20 overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_55%,transparent_92%)] after:absolute after:inset-0 after:content-[''] ${STAGE_FADE}`}
+              >
+                <StageArt stage={art()} />
+              </div>
+            )}
+          </Show>
           <SidebarToggle inSidebar />
-          <span class="relative inline-flex items-baseline gap-1 text-[14px] font-medium tracking-tight text-white">
+          <span
+            class={`relative inline-flex items-baseline gap-1 text-[14px] font-medium tracking-tight ${stage().Art === null ? "text-foreground" : "text-white"}`}
+          >
             <T3Mark />
-            <span class="text-[rgb(255_255_255/70%)]">Code</span>
+            <span
+              class={stage().Art === null ? "text-muted-foreground" : "text-[rgb(255_255_255/70%)]"}
+            >
+              Code
+            </span>
           </span>
+          <Show when={stage().Pill}>
+            {(pill) => (
+              <Badge class="ml-3" size="sm" variant="secondary">
+                {pill()}
+              </Badge>
+            )}
+          </Show>
           <Show when={connection() !== "connected"}>
-            <span class="relative ml-auto text-[12px] font-medium text-white">{connection()}</span>
+            <span
+              class={`relative ml-auto text-[12px] font-medium ${stage().Art === null ? "text-foreground" : "text-white"}`}
+            >
+              {connection()}
+            </span>
           </Show>
         </header>
         <Presence when={scopeMenu()}>

@@ -79,11 +79,11 @@ const EDGE: Record<IColorScheme, string> = {
   dark: "inset 0 0 0 1px rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.18)",
 };
 
-export function ThemeCircle(props: { preview: IThemePreview }) {
+export function ThemeCircle(props: { preview: IThemePreview; dot?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      class="relative block size-14 shrink-0 overflow-hidden rounded-full border-2 border-background"
+      class={`relative block shrink-0 overflow-hidden rounded-full ${props.dot === true ? "size-3" : "size-14 border-2 border-background"}`}
       style={{ "box-shadow": EDGE[props.preview.Scheme] }}
     >
       <span class="absolute inset-0 rounded-full" style={circleStyle(props.preview)} />

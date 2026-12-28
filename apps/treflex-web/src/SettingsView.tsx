@@ -31,6 +31,8 @@ import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { ThemeSettings } from "./ThemeSettings";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
+import { serverStage, themeShowsArt } from "./environmentIdentity";
+import { paintedTheme } from "./Preferences";
 import * as Icons from "./icons";
 import type { IWireArchivedShell } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
@@ -60,6 +62,7 @@ import {
   type ISettingsSearchItem,
   RETENTION_OFF,
   rowDescription,
+  selectOptions,
   rowReset,
   searchSettings,
   SETTINGS_SECTIONS,
@@ -516,6 +519,7 @@ export function SettingsRowFrame(props: {
 function useHeld(): () => ISettingsHeld | null {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  const painted = useSelect(paintedTheme, environment);
   return () => {
     const client = environmentState().Local.ClientSettings;
     if (client === null) return null;
@@ -524,6 +528,8 @@ function useHeld(): () => ISettingsHeld | null {
       Server: config?.settings ?? null,
       Client: client,
       Capabilities: config?.environment?.capabilities ?? null,
+      Stage: serverStage(config?.environment?.serverVersion ?? null),
+      ThemeShowsArt: themeShowsArt(painted().Id),
     };
   };
 }
@@ -678,7 +684,8 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
           />
         );
       case "select": {
-        const chosen = () => control.Options.find((option) => option.Value === current());
+        const offered = () => selectOptions(control, props.held);
+        const chosen = () => offered().find((option) => option.Value === current());
         return (
           <Select value={current()} disabled={requesting()} onValueChange={write}>
             <SelectTrigger size="sm" class={rowSelect} aria-label={props.row.Title}>
@@ -694,7 +701,7 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
               <SelectValue>{chosen()?.Chosen ?? chosen()?.Label ?? current()}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              <For each={control.Options}>
+              <For each={offered()}>
                 {(option) => (
                   <SelectItem
                     value={option.Value}

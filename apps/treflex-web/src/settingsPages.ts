@@ -24,6 +24,7 @@ import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { resolveProjectSettings, resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Equal from "effect/Equal";
 
+import { type IStage, STAGE_LABELS } from "./environmentIdentity";
 import type {
   IWireClientSettings,
   IWireServerConfig,
@@ -129,20 +130,24 @@ export const builtSettingsPage = (id: string | null): ISettingsPageId =>
 
 export type ISettingValue = string | boolean | number;
 
+export interface ISettingOption {
+  Value: string;
+  Label: string;
+  /** Shown for the choice once it's made, where that differs from its label in the list. */
+  Chosen?: string;
+  /** Background classes for the dots beside the choice once it's made. */
+  Dots?: readonly string[];
+  Disabled?: (held: ISettingsHeld) => boolean;
+}
+
+export interface ISelectControl {
+  Kind: "select";
+  Options: readonly ISettingOption[] | ((held: ISettingsHeld) => readonly ISettingOption[]);
+}
+
 export type ISettingControl =
   | { Kind: "switch" }
-  | {
-      Kind: "select";
-      Options: ReadonlyArray<{
-        Value: string;
-        Label: string;
-        /** Shown for the choice once it's made, where that differs from its label in the list. */
-        Chosen?: string;
-        /** Background classes for the dots beside the choice once it's made. */
-        Dots?: readonly string[];
-        Disabled?: (held: ISettingsHeld) => boolean;
-      }>;
-    }
+  | ISelectControl
   | { Kind: "text"; Placeholder: string; Folder?: true }
   | { Kind: "textarea"; Placeholder: string }
   | { Kind: "number"; Min: number; Max: number }
@@ -160,6 +165,9 @@ export interface ISettingsHeld {
   Client: IWireClientSettings;
   /** Null until the server's config arrives. */
   Capabilities: IServerCapabilities | null;
+  Stage: IStage;
+  /** Whether the painted theme has colors for the stage's artwork. */
+  ThemeShowsArt: boolean;
 }
 
 export type ISettingWrite =
@@ -264,6 +272,12 @@ export const rowDescription = (row: ISettingRow, held: ISettingsHeld): string =>
   const describe = row.Description;
   return typeof describe === "string" ? describe : describe(held);
 };
+
+export const selectOptions = (
+  control: ISelectControl,
+  held: ISettingsHeld,
+): readonly ISettingOption[] =>
+  typeof control.Options === "function" ? control.Options(held) : control.Options;
 
 const MODIFIER_LABEL = isMacPlatform(typeof navigator === "undefined" ? "" : navigator.platform)
   ? "⌘"
@@ -525,6 +539,35 @@ const APPEARANCE: ISettingsSection[] = [
       }),
     ],
     Advanced: [
+      {
+        ...clientRow("environmentIdentificationMode", {
+          Id: "environmentIdentificationMode",
+          Title: "Environment identification",
+          Description: ({ Client, ThemeShowsArt }) =>
+            !ThemeShowsArt && Client.environmentIdentificationMode.endsWith("artwork")
+              ? "Only built-in themes show artwork, so this theme shows the version pill."
+              : "Choose how Dev and Nightly environments are identified.",
+          Control: {
+            Kind: "select",
+            Options: ({ Stage }) => {
+              const other = Stage === "dev" ? "nightly" : "dev";
+              return options({
+                artwork: `${STAGE_LABELS[Stage]} artwork`,
+                [`${other}-artwork`]: `${STAGE_LABELS[other]} artwork`,
+                pill: "Version pill",
+                none: "None",
+              });
+            },
+          },
+          Default: DEFAULT_CLIENT_SETTINGS.environmentIdentificationMode,
+          Applied: true,
+        }),
+        // "artwork" follows the server's channel, so the list leaves out that channel's fixed one.
+        Read: ({ Client, Stage }) =>
+          Client.environmentIdentificationMode === `${Stage}-artwork`
+            ? "artwork"
+            : Client.environmentIdentificationMode,
+      },
       clientRow("persistComposerContextStrip", {
         Id: "persistComposerContextStrip",
         Title: "Composer context",

@@ -1,7 +1,160 @@
-import { createUniqueId } from "solid-js";
+// Copies NightlySkyArt and DevBlueprintArt in apps/web/src/components/SidebarStageBackdrop.tsx.
+import { createUniqueId, For, Show } from "solid-js";
 
-// Copies DevBlueprintArt in apps/web/src/components/SidebarStageBackdrop.tsx.
-export function StageArt(props: { compact?: boolean }) {
+import type { IStage } from "./environmentIdentity";
+
+export function StageArt(props: { stage: IStage; compact?: boolean }) {
+  return (
+    <Show when={props.stage === "nightly"} fallback={<BlueprintArt compact={props.compact} />}>
+      <NightArt compact={props.compact} />
+    </Show>
+  );
+}
+
+const STARS: readonly { X: number; Y: number; Radius: number; Opacity: number }[] = [
+  { X: 14, Y: 10, Radius: 0.6, Opacity: 0.85 },
+  { X: 38, Y: 22, Radius: 0.4, Opacity: 0.55 },
+  { X: 58, Y: 8, Radius: 0.5, Opacity: 0.7 },
+  { X: 84, Y: 16, Radius: 0.4, Opacity: 0.5 },
+  { X: 104, Y: 7, Radius: 0.6, Opacity: 0.8 },
+  { X: 126, Y: 20, Radius: 0.4, Opacity: 0.55 },
+  { X: 148, Y: 11, Radius: 0.5, Opacity: 0.7 },
+  { X: 170, Y: 24, Radius: 0.4, Opacity: 0.5 },
+  { X: 192, Y: 9, Radius: 0.6, Opacity: 0.8 },
+  { X: 214, Y: 18, Radius: 0.4, Opacity: 0.55 },
+  { X: 236, Y: 8, Radius: 0.5, Opacity: 0.7 },
+  { X: 258, Y: 20, Radius: 0.45, Opacity: 0.6 },
+  { X: 278, Y: 11, Radius: 0.55, Opacity: 0.75 },
+  { X: 26, Y: 34, Radius: 0.4, Opacity: 0.45 },
+  { X: 118, Y: 34, Radius: 0.4, Opacity: 0.45 },
+  { X: 202, Y: 32, Radius: 0.4, Opacity: 0.5 },
+  { X: 268, Y: 34, Radius: 0.4, Opacity: 0.45 },
+];
+
+const SPARKLES = [
+  { X: 70, Y: 28 },
+  { X: 160, Y: 36 },
+  { X: 246, Y: 26 },
+] as const;
+
+function NightArt(props: { compact?: boolean | undefined }) {
+  const id = createUniqueId();
+  return (
+    <svg
+      class="block size-full"
+      fill="none"
+      preserveAspectRatio="xMinYMin slice"
+      viewBox={props.compact ? "96 0 8192 96" : "0 0 8192 96"}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient
+          id={`${id}-sky`}
+          x1="24"
+          y1="0"
+          x2="264"
+          y2="96"
+          gradientUnits="userSpaceOnUse"
+          spreadMethod="reflect"
+        >
+          <stop style={{ "stop-color": "var(--stage-night-bottom)" }} />
+          <stop offset="0.5" style={{ "stop-color": "var(--stage-night-mid)" }} />
+          <stop offset="1" style={{ "stop-color": "var(--stage-night-top)" }} />
+        </linearGradient>
+        <radialGradient
+          id={`${id}-glow`}
+          cx="0"
+          cy="0"
+          r="1"
+          gradientTransform="translate(216 18) rotate(137) scale(120 84)"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop style={{ "stop-color": "var(--stage-night-glow-highlight)" }} stop-opacity="0.4" />
+          <stop
+            offset="0.5"
+            style={{ "stop-color": "var(--stage-night-glow-secondary)" }}
+            stop-opacity="0.16"
+          />
+          <stop offset="1" style={{ "stop-color": "var(--stage-night-bottom)" }} stop-opacity="0" />
+        </radialGradient>
+        <linearGradient
+          id={`${id}-cloud`}
+          x1="0"
+          y1="60"
+          x2="288"
+          y2="96"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop style={{ "stop-color": "var(--stage-night-highlight)" }} stop-opacity="0.5" />
+          <stop
+            offset="0.52"
+            style={{ "stop-color": "var(--stage-night-secondary)" }}
+            stop-opacity="0.62"
+          />
+          <stop
+            offset="1"
+            style={{ "stop-color": "var(--stage-night-tertiary)" }}
+            stop-opacity="0.5"
+          />
+        </linearGradient>
+        <filter
+          id={`${id}-soft`}
+          x="-24"
+          y="-24"
+          width="336"
+          height="144"
+          filterUnits="userSpaceOnUse"
+        >
+          <feGaussianBlur stdDeviation="4" />
+        </filter>
+        <pattern id={`${id}-stars`} width="288" height="96" patternUnits="userSpaceOnUse">
+          <g style={{ fill: "var(--stage-night-line)" }}>
+            <For each={STARS}>
+              {(star) => (
+                <circle cx={star.X} cy={star.Y} r={star.Radius} fill-opacity={star.Opacity} />
+              )}
+            </For>
+          </g>
+          <g
+            style={{ stroke: "var(--stage-night-sparkle)" }}
+            stroke-linecap="round"
+            stroke-opacity="0.7"
+            stroke-width="0.6"
+          >
+            <For each={SPARKLES}>
+              {(sparkle) => (
+                <path
+                  d={`M${sparkle.X - 1.5} ${sparkle.Y}H${sparkle.X + 1.5}M${sparkle.X} ${sparkle.Y - 1.5}V${sparkle.Y + 1.5}`}
+                />
+              )}
+            </For>
+          </g>
+        </pattern>
+        <pattern id={`${id}-glows`} width="640" height="96" patternUnits="userSpaceOnUse">
+          <rect width="640" height="96" fill={`url(#${id}-glow)`} />
+        </pattern>
+      </defs>
+      <rect width="100%" height="96" fill={`url(#${id}-sky)`} />
+      <rect width="100%" height="96" fill={`url(#${id}-glows)`} />
+      <rect width="100%" height="96" fill={`url(#${id}-stars)`} />
+      <g filter={`url(#${id}-soft)`}>
+        <path
+          d="M-12 88C-12 74 0 63 14 63C18 50 30 41 44 41C58 41 70 49 74 62C79 57 86 54 94 54C110 54 123 66 124 82C132 83 138 88 141 96H-12V88Z"
+          fill={`url(#${id}-cloud)`}
+        />
+      </g>
+      <g filter={`url(#${id}-soft)`}>
+        <path
+          d="M150 96C151 84 161 75 173 75C176 64 186 57 198 57C210 57 220 64 223 75C231 75 238 80 241 87C250 87 257 91 260 96H150Z"
+          fill={`url(#${id}-cloud)`}
+          fill-opacity="0.8"
+        />
+      </g>
+    </svg>
+  );
+}
+
+function BlueprintArt(props: { compact?: boolean | undefined }) {
   const id = createUniqueId();
   return (
     <svg

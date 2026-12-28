@@ -138,7 +138,10 @@ import type { IDictation } from "./Dictation";
 import type { IRoot } from "./Root";
 import { visibleThreadId } from "./checkout";
 import { confirmThreadUnpin, openView } from "./Settings";
-import { setPreferences, sidebarLayout } from "./Preferences";
+import { setAppearanceMode, setPreferences, sidebarLayout } from "./Preferences";
+import { toggleThemeEditor } from "./ThemeEditor";
+import { APPEARANCE_MODES } from "./themePaletteItems";
+import { toastManager } from "./ui/toastStore";
 import {
   type IEnvironment,
   activeProjects,
@@ -404,6 +407,25 @@ const EnvironmentViewBody = () => {
         return true;
       case "projectSearch.toggle":
         setPalette(palette() === "contents" ? null : "contents");
+        return true;
+      case "theme.select":
+        setPalette("change-theme");
+        return true;
+      case "appearance.cycle": {
+        const at = APPEARANCE_MODES.findIndex(
+          ({ Mode }) => Mode === environmentState().Local.Preferences.AppearanceMode,
+        );
+        const next = APPEARANCE_MODES[(at + 1) % APPEARANCE_MODES.length]!;
+        void dispatch(setAppearanceMode, environment, next.Mode);
+        toastManager.add({
+          id: "appearance-cycle",
+          title: `Appearance: ${next.Label}`,
+          timeout: 1500,
+        });
+        return true;
+      }
+      case "themeEditor.toggle":
+        void dispatch(toggleThemeEditor, environment);
         return true;
       case "sidebar.toggle":
         sidebar.toggle();

@@ -178,6 +178,8 @@ export function PaletteResultRow(props: {
   title: JSX.Element;
   titleLeading?: JSX.Element;
   detail?: JSX.Element;
+  /** At the row's far edge. */
+  trailing?: JSX.Element;
   timestamp?: string | undefined;
   shortcut?: string | null;
   submenu?: boolean;
@@ -208,6 +210,7 @@ export function PaletteResultRow(props: {
         }
         description={props.detail}
       />
+      {props.trailing}
       <Show when={props.timestamp}>
         <span class="min-w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground/70">
           {props.timestamp}

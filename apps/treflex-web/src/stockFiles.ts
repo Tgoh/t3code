@@ -12,6 +12,7 @@ export {
   queryInstalledFontFamilies,
   resolveDefaultFamilyLabel,
 } from "../../web/src/appearanceFonts";
+export { resolveServerBackedAppStageLabel } from "../../web/src/branding.logic";
 export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
 export type {
   BinaryWorkerRequest,

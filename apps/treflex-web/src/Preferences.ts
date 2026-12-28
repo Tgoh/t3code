@@ -1,3 +1,4 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import {
   type ActionGenerator,
   attempt,
@@ -15,6 +16,7 @@ import {
 } from "treflex";
 
 import type { IAppearanceMode, IColorScheme } from "./colorScheme";
+import { type IStageMark, serverStage, stageMark, themeShowsArt } from "./environmentIdentity";
 import { appliedTheme, bootTheme, type IAppliedTheme } from "./themes";
 import { activeProjects, type IEnvironment } from "./Environment";
 import { minute } from "./Infrastructure/clock";
@@ -215,6 +217,15 @@ export function* paintedTheme(draft: IEnvironment): SelectorGenerator<IAppliedTh
 
 export function* colorScheme(draft: IEnvironment): SelectorGenerator<IColorScheme> {
   return (yield* paintedTheme(draft)).Scheme;
+}
+
+export function* shownStage(draft: IEnvironment): SelectorGenerator<IStageMark> {
+  return stageMark(
+    draft.Local.ClientSettings?.environmentIdentificationMode ??
+      DEFAULT_CLIENT_SETTINGS.environmentIdentificationMode,
+    serverStage(draft.Replica.Config?.environment?.serverVersion ?? null),
+    themeShowsArt((yield* paintedTheme(draft)).Id),
+  );
 }
 
 export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarLayout> {

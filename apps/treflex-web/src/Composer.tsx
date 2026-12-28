@@ -108,6 +108,7 @@ import { choosePreviousWorktree } from "./newThreadWorkspace";
 import { ExtensionStatusBanner, MovedBranchBanner } from "./NoticeBanners";
 import { useOverlays } from "./overlays";
 import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
+import { shownStage } from "./Preferences";
 import { workspaceFolder } from "./missingWorkspace";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
@@ -200,7 +201,8 @@ export const COMPOSER_SURFACE =
   "relative z-1 rounded-2xl border border-(--composer-outline) bg-[color-mix(in_srgb,var(--composer-surface)_var(--glass-opacity),transparent)] shadow-(--composer-shadow) backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation)";
 
 const ROUND_BUTTON =
-  "relative isolate inline-flex size-8 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full border-0 p-0 text-white shadow-[0_1px_2px_rgb(0_0_0/24%)] disabled:cursor-default disabled:opacity-64 disabled:shadow-none";
+  "relative isolate inline-flex size-8 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full border-0 p-0 disabled:cursor-default disabled:shadow-none";
+const ROUND_BUTTON_ON_COLOR = "text-white shadow-[0_1px_2px_rgb(0_0_0/24%)] disabled:opacity-64";
 const HIDDEN_COLLAPSED = "in-data-collapsed:hidden";
 const KEYS_BLOCK_SEND = "Secure or remove pending keys before sending.";
 
@@ -280,6 +282,7 @@ function SendButton(props: {
   class: string;
   onSend: (alternate: boolean) => void;
 }) {
+  const stage = useSelect(shownStage, useProvider(Environment));
   const mode = () =>
     resolveComposerDispatchMode({
       running: props.running,
@@ -316,7 +319,11 @@ function SendButton(props: {
   return (
     <button
       type="submit"
-      class={`${ROUND_BUTTON} bg-transparent hover:enabled:brightness-110 ${props.class}`}
+      class={`${ROUND_BUTTON} ${
+        stage().Art === null
+          ? "bg-message-action text-message-action-foreground shadow-xs enabled:shadow-message-action/24 hover:enabled:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground"
+          : `${ROUND_BUTTON_ON_COLOR} bg-transparent hover:enabled:brightness-110`
+      } ${props.class}`}
       aria-label={label()}
       aria-busy={props.sending || props.held ? "true" : undefined}
       data-tip={tip()}
@@ -328,9 +335,13 @@ function SendButton(props: {
         props.onSend(isAlternate(event));
       }}
     >
-      <span class="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-        <StageArt compact />
-      </span>
+      <Show when={stage().Art}>
+        {(art) => (
+          <span class="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
+            <StageArt stage={art()} compact />
+          </span>
+        )}
+      </Show>
       <Show
         when={!props.sending && !props.held}
         fallback={<Spinner size="sm" aria-hidden="true" />}
@@ -554,7 +565,7 @@ function StopButton(props: {
   return (
     <button
       type="button"
-      class={`${ROUND_BUTTON} bg-destructive/90 hover:enabled:bg-destructive ${props.class}`}
+      class={`${ROUND_BUTTON} ${ROUND_BUTTON_ON_COLOR} bg-destructive/90 hover:enabled:bg-destructive ${props.class}`}
       aria-label={props.stopping ? "Stopping" : "Stop generation"}
       data-tip={props.stopping ? "Stopping" : "Stop generation"}
       disabled={props.stopping || props.unconfirmed}

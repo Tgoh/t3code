@@ -25,6 +25,7 @@ import {
   ThemeWireframe,
 } from "./ThemePreview";
 import { groupThemes, type IThemeGroup, themeFileText, themeForScheme, themesById } from "./themes";
+import { checkThemeSaved, themeRefused } from "./themeToasts";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -37,7 +38,6 @@ import {
 import { Button } from "./ui/Button";
 import { CheckboxMark } from "./ui/Checkbox";
 import { Presence } from "./ui/Presence";
-import { stackedThreadToast, toastManager } from "./ui/toastStore";
 
 const ThemeImportDialog = lazy(async () => ({
   default: (await import("./ThemeImportDialog")).ThemeImportDialog,
@@ -51,14 +51,7 @@ const MODES: readonly { Mode: IAppearanceMode; Label: string; Hint: string }[] =
   { Mode: "dark", Label: "Dark", Hint: "Use dark mode" },
 ];
 
-const HEADING = "m-0 text-[16px] font-semibold";
-
-const refused = (title: string) =>
-  toastManager.add(stackedThreadToast({ type: "error", title, description: "Try again." }));
-
-export const checkThemeSaved = async (saving: Promise<boolean | undefined>) => {
-  if ((await saving) === false) refused("Couldn’t save theme selection");
-};
+const HEADING = "text-[16px] font-semibold";
 
 interface IRemoval {
   Theme: ThemeDefinition;
@@ -110,7 +103,7 @@ export function ThemeSettings() {
   };
   const remove = async (ids: readonly string[]) => {
     if ((await dispatch(removeThemes, environment, ids)) !== null) {
-      refused("Couldn’t remove theme");
+      themeRefused("Couldn’t remove theme");
       return;
     }
     setRemoving(null);

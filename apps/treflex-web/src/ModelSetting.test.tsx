@@ -159,6 +159,8 @@ describe("a model setting", () => {
         Server: page.server.environment().Replica.Config!.settings,
         Client: {} as never,
         Capabilities: null,
+        Stage: "dev",
+        ThemeShowsArt: true,
       });
     expect(reset()).not.toBeNull();
     await page.send({

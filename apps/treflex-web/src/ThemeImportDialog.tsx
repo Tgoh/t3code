@@ -260,7 +260,7 @@ export function ThemeImportDialog(props: { onClose: () => void }) {
 
   return (
     <Dialog onClose={props.onClose}>
-      <DialogPopup class="max-w-3xl overflow-hidden" initialFocus={focusInput}>
+      <DialogPopup size="3xl" class="overflow-hidden" initialFocus={focusInput}>
         <DialogHeader>
           <DialogTitle>Add a theme</DialogTitle>
         </DialogHeader>
@@ -287,8 +287,8 @@ export function ThemeImportDialog(props: { onClose: () => void }) {
                   {...dropHandlers}
                 >
                   <div class="min-w-0">
-                    <p class="m-0 text-sm font-medium">Theme file</p>
-                    <p dir="ltr" class="m-0 truncate text-xs text-muted-foreground">
+                    <p class="text-sm font-medium">Theme file</p>
+                    <p dir="ltr" class="truncate text-xs text-muted-foreground">
                       {fileName() ?? "Drop T3 Code or VS Code .json files"}
                     </p>
                   </div>
@@ -318,7 +318,7 @@ export function ThemeImportDialog(props: { onClose: () => void }) {
                   />
                 </div>
                 <div class="space-y-2">
-                  <label class="text-sm font-medium" for={id}>
+                  <label class="block text-sm font-medium" for={id}>
                     Theme JSON
                   </label>
                   <JsonField
@@ -345,7 +345,7 @@ export function ThemeImportDialog(props: { onClose: () => void }) {
             {(held) => (
               <div class="space-y-3">
                 <div class="rounded-xl border border-border/70 bg-muted/20 p-3">
-                  <p class="m-0 text-sm font-medium">Already installed</p>
+                  <p class="text-sm font-medium">Already installed</p>
                   <p class="mx-0 mt-1 mb-0 text-xs text-muted-foreground">
                     {held()
                       .Themes.map((theme) => theme.label)
