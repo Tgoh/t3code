@@ -379,6 +379,7 @@ function SignInRows(props: { disabled: boolean; onSignedIn: () => void }) {
           <div class="flex gap-2">
             <Input
               id={`${id}-code`}
+              data-broadcast-field
               autocomplete="off"
               spellcheck="false"
               value={code()}

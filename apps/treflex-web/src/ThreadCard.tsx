@@ -53,7 +53,9 @@ import {
   Unplug,
   User,
   UserAlert,
+  UserPlus,
 } from "./icons";
+import { offersGuestLink, openGuestShare } from "./guestShare";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { pressureNote } from "./hostPressure";
@@ -1115,6 +1117,12 @@ export function ThreadMenu(props: {
         <MenuItem onClick={() => run({ Kind: "markUnread" })}>
           <Mail />
           Mark unread
+        </MenuItem>
+      </Show>
+      <Show when={offersGuestLink(environmentState())}>
+        <MenuItem onClick={() => openGuestShare(props.thread.id)}>
+          <UserPlus />
+          Share with guest
         </MenuItem>
       </Show>
       <Show when={canChangeProject(environmentState().Replica.Config, props.thread)}>

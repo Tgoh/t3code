@@ -30,6 +30,7 @@ export type IPaletteIcon =
   | "focus"
   | "rename"
   | "link"
+  | "guest"
   | "subagents"
   | "workflows"
   | "issues"
