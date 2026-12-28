@@ -16,6 +16,7 @@ import { environmentInfo } from "./Infrastructure/environmentInfo";
 import { toast } from "./Infrastructure/toasts";
 import { loadPages } from "./Settings";
 import { restoreFiles } from "./ThreadSession";
+import { dropSaves } from "./WorkflowsPage";
 
 export interface IRoot extends Entity<IRoot> {
   readonly $Receiver?: ReceiverId<IRoot>;
@@ -88,6 +89,7 @@ export function repairRestore(runtime: Runtime<IRoot>) {
         runtime.dispatch(restoreFiles, session.$Id),
       ),
       runtime.dispatch(followLive, environment.$Id),
+      runtime.dispatch(dropSaves, environment.$Id),
       runtime.dispatch(loadPages, environment.$Id),
     ]),
   );

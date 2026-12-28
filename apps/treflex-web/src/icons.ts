@@ -68,6 +68,7 @@ import squareArrowOutUpRightNode from "lucide/dist/esm/lucide/src/icons/square-a
 import eyeNode from "lucide/dist/esm/lucide/src/icons/eye.js";
 import eyeOffNode from "lucide/dist/esm/lucide/src/icons/eye-off.js";
 import fileNode from "lucide/dist/esm/lucide/src/icons/file.js";
+import fileCodeCornerNode from "lucide/dist/esm/lucide/src/icons/file-code-corner.js";
 import fileDiffNode from "lucide/dist/esm/lucide/src/icons/file-diff.js";
 import filesNode from "lucide/dist/esm/lucide/src/icons/files.js";
 import fileSearchNode from "lucide/dist/esm/lucide/src/icons/file-search.js";
@@ -267,6 +268,7 @@ export const SquareArrowOutUpRight = icon("square-arrow-out-up-right", squareArr
 export const Eye = icon("eye", eyeNode);
 export const EyeOff = icon("eye-off", eyeOffNode);
 export const File = icon("file", fileNode);
+export const FileCodeCorner = icon("file-code-corner", fileCodeCornerNode);
 export const FileDiff = icon("file-diff", fileDiffNode);
 export const Files = icon("files", filesNode);
 export const FileSearch = icon("file-search", fileSearchNode);

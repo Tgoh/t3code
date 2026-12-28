@@ -76,10 +76,9 @@ For Tam to pick from: cancelling a running push; host pressure warnings; drag-to
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox, runs, links in and agents' threads are done.
-  1. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
-  2. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
-  3. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
+- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox, runs, links in, agents' threads and definitions are done.
+  1. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
+  2. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and this from running at once.
   - Browser tab, still to come: the floating player over the chat; opening a script's preview URL, a thread's servers, links and an HTML or PDF file in the tab. Not tried on a real iPhone: typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, and a page's select menus and dialogs.

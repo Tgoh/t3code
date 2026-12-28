@@ -16,6 +16,10 @@ export type IAddressView =
       Env: string | null;
       /** The run's agent thread shown in place of the run. */
       Pane: string | null;
+      /** The files that define workflows, in place of the runs. */
+      Definitions: boolean;
+      /** The one of those files in the editor, which the server may not have yet. */
+      File: string | null;
     };
 
 export type IWorkflowsView = Extract<IAddressView, { Kind: "workflows" }>;
@@ -30,8 +34,16 @@ export const workflowsView = (
   Detail: false,
   Env: null,
   Pane: null,
+  Definitions: false,
+  File: null,
   ...more,
 });
+
+/** The workflow files, or one of them, keeping the run in `view` to go back to. */
+export const definitionsView = (
+  { Run, Env }: Pick<IWorkflowsView, "Run" | "Env">,
+  file: string | null = null,
+): IWorkflowsView => workflowsView({ Run, Env, Definitions: true, File: file });
 
 /** What the address holds: the thread, or the unsent new thread and its project, and the page over it. */
 export interface IAddress {
@@ -86,11 +98,16 @@ const viewOf = (params: URLSearchParams): IAddressView | null => {
   if (!params.has("workflows")) return null;
   const queue = params.get("workflows") === "queue";
   const run = shortParam(params.get("run"));
+  const env = shortParam(params.get("env"));
+  // Kept whole: a cut name would open, and save over, a different file.
+  const file = params.get("file")?.trim() ? params.get("file") : null;
+  if (params.has("definitions") || file !== null)
+    return definitionsView({ Run: run, Env: env }, file);
   return workflowsView({
     Queue: queue,
     Run: run,
     Detail: queue && params.get("detail") === "run",
-    Env: shortParam(params.get("env")),
+    Env: env,
     Pane: run === null ? null : shortParam(params.get("pane")),
   });
 };
@@ -106,7 +123,17 @@ const readAddress = (): IAddress => {
   };
 };
 
-const VIEW_KEYS = ["settings", "usage", "workflows", "run", "detail", "env", "pane"];
+const VIEW_KEYS = [
+  "settings",
+  "usage",
+  "workflows",
+  "run",
+  "detail",
+  "env",
+  "pane",
+  "definitions",
+  "file",
+];
 
 function writeView(params: URLSearchParams, view: IAddressView) {
   if (view.Kind === "settings") params.set("settings", view.Page);
@@ -117,6 +144,8 @@ function writeView(params: URLSearchParams, view: IAddressView) {
     if (view.Detail) params.set("detail", "run");
     if (view.Env !== null) params.set("env", view.Env);
     if (view.Pane !== null) params.set("pane", view.Pane);
+    if (view.Definitions) params.set("definitions", "");
+    if (view.File !== null) params.set("file", view.File);
   }
 }
 

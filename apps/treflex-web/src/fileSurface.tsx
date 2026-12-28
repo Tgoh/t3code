@@ -1,3 +1,4 @@
+import type { Marker } from "@pierre/diffs/edit";
 import type { AssetResource } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { createEffect, createSignal, Show, untrack } from "solid-js";
@@ -98,6 +99,8 @@ export function SourceView(props: {
   large?: { Complete: boolean; Highlight: boolean } | undefined;
   /** Told the drawn text's element each time it's drawn. */
   onRendered?: ((node: HTMLElement) => void) | undefined;
+  /** Underlines in an editable file. */
+  markers?: Marker[] | undefined;
 }) {
   const environment = useProvider(Environment);
   const environmentColorScheme = useSelect(colorScheme, environment);
@@ -117,6 +120,7 @@ export function SourceView(props: {
       onQuote={props.onQuote}
       large={props.large}
       onRendered={props.onRendered}
+      markers={props.markers}
     />
   );
 }

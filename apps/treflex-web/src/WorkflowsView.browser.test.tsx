@@ -267,6 +267,32 @@ describe("the Workflows page's keys", () => {
   });
 });
 
+describe("a workflow file", () => {
+  it("is saved with Ctrl+S from the editor, and marked where the server refuses it", async () => {
+    const app = await mount();
+    app.server.Files = { "a.ts": "const one = 1;\n" };
+    app.server.Change = { changed: false, problems: [{ message: "Unexpected token", line: 1 }] };
+    await app.showFiles("a.ts");
+    const root = () => document.querySelector("diffs-container")?.shadowRoot;
+    await expect.poll(() => root()?.querySelector("[data-content][contenteditable]")).toBeTruthy();
+    const save = page.getByRole("button", { name: "Save" });
+    await expect.element(save).toBeDisabled();
+
+    await userEvent.click(root()!.querySelector("[data-line]")!);
+    await userEvent.keyboard("{End}// two");
+    await expect.element(save).toBeEnabled();
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await expect.element(page.getByText("Not saved. Nothing changed on the server.")).toBeVisible();
+    await expect.element(page.getByText("Line 1:")).toBeVisible();
+
+    app.server.Change = { changed: true, problems: [] };
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await expect.element(page.getByRole("status")).toHaveTextContent("Saved and running");
+    expect(app.server.Files["a.ts"]).toBe("const one = 1;// two\n");
+    await expect.element(save).toBeDisabled();
+  });
+});
+
 describe("the Workflows page on a phone", () => {
   it("takes turns between the list and what's picked", async () => {
     const app = await mount(true);

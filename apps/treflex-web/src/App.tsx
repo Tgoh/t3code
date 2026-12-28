@@ -510,7 +510,9 @@ const EnvironmentViewBody = () => {
   window.addEventListener("paste", onPaste, true);
   document.addEventListener("pointerdown", onPointerDown, true);
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
-    if (Object.keys(environmentState().Local.FileDrafts).length === 0) return;
+    const { FileDrafts, WorkflowDrafts } = environmentState().Local;
+    if (Object.values(WorkflowDrafts).some((edit) => edit.Text !== null)) event.preventDefault();
+    if (Object.keys(FileDrafts).length === 0) return;
     void dispatch(saveFiles, environment);
     event.preventDefault();
   };
