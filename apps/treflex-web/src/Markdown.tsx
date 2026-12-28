@@ -97,7 +97,7 @@ import {
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownLexer";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
-import OpenThread from "./OpenThread";
+import OpenThread, { type IOpenThread } from "./OpenThread";
 import { useOpenPullRequestLink } from "./pullRequestLinks";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
@@ -158,6 +158,8 @@ interface IFileLinks {
   baseDir: () => string | undefined;
   suffixes: () => ReadonlyMap<string, string>;
   host: () => IFileLinkHost;
+  /** The thread the text is in; null for text shown outside one. */
+  thread: (() => IOpenThread) | null;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
   /** Skills and models named in the text become chips. */
@@ -178,6 +180,7 @@ const FileLinkContext = createContext<IFileLinks>({
   baseDir: () => undefined,
   suffixes: () => new Map(),
   host: () => ({}),
+  thread: null,
   inLink: false,
   mentions: false,
   fragments: null,
@@ -211,16 +214,15 @@ function FileChip(props: {
   const environmentState = useEntity(environment);
   const environmentOpenMode = useSelect(openMode, environment);
   const environmentEditors = useSelect(editors, environment);
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
   const files = useContext(FileLinkContext);
   const dispatch = useDispatch();
   const media = createMemo(
-    () => mediaLinkTarget(props.link, files.cwd(), threadState().Thread?.id),
+    () => mediaLinkTarget(props.link, files.cwd(), files.thread?.().Thread?.id),
     { equals: sameTarget },
   );
   const onHost = () => environmentOpenMode() === "local-exec";
-  const panelPath = () => chipPanelPath(props.link, files.cwd(), media() !== null);
+  const panelPath = () =>
+    files.thread === null ? null : chipPanelPath(props.link, files.cwd(), media() !== null);
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
@@ -276,7 +278,10 @@ function FileChip(props: {
     else if (action === "editor") openEditor();
     else if (action === "panel") {
       const row = files.replyId();
-      const reply = row === null ? null : { ThreadId: threadState().ThreadId, RowId: row };
+      const reply =
+        row === null || files.thread === null
+          ? null
+          : { ThreadId: files.thread().ThreadId, RowId: row };
       openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply);
     } else setViewing(media());
   };
@@ -1247,11 +1252,9 @@ export function ShownImage(props: {
 }
 
 function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
   const files = useContext(FileLinkContext);
   const target = createMemo(
-    () => markdownImageTarget(props.token.href, files.baseDir(), threadState().Thread?.id),
+    () => markdownImageTarget(props.token.href, files.baseDir(), files.thread?.().Thread?.id),
     { equals: sameTarget },
   );
   return (
@@ -1851,6 +1854,8 @@ export function Markdown(props: {
   inert?: boolean;
   /** Set for text from a pull request. Fixed for the mount. */
   host?: IHostMarkdown;
+  /** The text shows outside any thread, so no workspace resolves its paths. Fixed for the mount. */
+  threadless?: boolean;
 }) {
   const page = untrack(() => props.host);
   const editsTasks = untrack(() => props.onTask) !== undefined;
@@ -1873,7 +1878,8 @@ export function Markdown(props: {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const title = useThreadTitle();
-  const workspaceRoot = useWorkspaceRoot();
+  const threadless = untrack(() => props.threadless) === true;
+  const workspaceRoot = threadless ? () => undefined : useWorkspaceRoot();
   const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
   const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
   const host = useFileLinkHost();
@@ -1884,6 +1890,7 @@ export function Markdown(props: {
     baseDir,
     suffixes,
     host,
+    thread: threadless ? null : useEntity(useProvider(OpenThread)),
     // Paths in prose become links only outside one.
     inLink: inert,
     mentions: !isFile && !inert,

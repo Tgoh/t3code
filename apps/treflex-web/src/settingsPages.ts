@@ -1,5 +1,8 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
+  type BrowserSearchEngine,
+  DEFAULT_BROWSER_SEARCH_ENGINE,
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
@@ -14,6 +17,7 @@ import {
   type WorktreeCleanupRules,
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 
 import type {
@@ -953,8 +957,8 @@ const PROVIDERS: ISettingsSection[] = [
   },
 ];
 
-// Follows BrowserSettingsPanel in IntegrationsSettings.tsx, whose other rows set up a browser that
-// this client doesn't have.
+// Follows BrowserSettingsPanel in IntegrationsSettings.tsx, whose other rows stock shows only in the
+// desktop app.
 const BROWSER: ISettingsSection[] = [
   {
     Title: "Agent access",
@@ -966,6 +970,61 @@ const BROWSER: ISettingsSection[] = [
         Control: switchControl,
         Default: DEFAULT_SERVER_SETTINGS.enableAgentBrowserAccess,
       }),
+    ],
+  },
+  {
+    Title: "Browsing",
+    Rows: [
+      clientRow("browserSearchEngine", {
+        Id: "browserSearchEngine",
+        Title: "Search engine",
+        Description: "What the address bar searches when you type something that isn't a URL.",
+        Control: {
+          Kind: "select",
+          Options: options({
+            duckduckgo: "DuckDuckGo",
+            google: "Google",
+            bing: "Bing",
+            brave: "Brave Search",
+            kagi: "Kagi",
+            ecosia: "Ecosia",
+            custom: "Custom",
+          } satisfies Record<BrowserSearchEngine, string>),
+        },
+        Reset: ({ Client }) =>
+          Client.browserSearchEngine === DEFAULT_BROWSER_SEARCH_ENGINE &&
+          Client.browserCustomSearchUrl === ""
+            ? null
+            : {
+                Store: "client",
+                Patch: {
+                  browserSearchEngine: DEFAULT_BROWSER_SEARCH_ENGINE,
+                  browserCustomSearchUrl: "",
+                },
+              },
+        Applied: true,
+      }),
+      {
+        ...clientRow("browserCustomSearchUrl", {
+          Id: "browserCustomSearchUrl",
+          Title: "Custom search URL",
+          Description: ({ Client }) =>
+            isValidSearchUrlTemplate(Client.browserCustomSearchUrl)
+              ? "Use %s where the search terms go."
+              : "Use %s where the search terms go. Enter an http or https URL containing %s. Searches use DuckDuckGo until then.",
+          Control: { Kind: "text", Placeholder: "https://example.com/search?q=%s" },
+          Visible: ({ Client }) => Client.browserSearchEngine === "custom",
+          Applied: true,
+        }),
+        Write: (value) => ({
+          Store: "client",
+          Patch: {
+            browserCustomSearchUrl: String(value)
+              .trim()
+              .slice(0, BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH),
+          },
+        }),
+      },
     ],
   },
 ];
@@ -1030,7 +1089,6 @@ const LABS: ISettingsSection[] = [
         Description:
           "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
         Control: switchControl,
-        Applied: false,
       }),
       serverRow("workflowSkippedRunsKept", {
         Id: "workflowSkippedRunsKept",

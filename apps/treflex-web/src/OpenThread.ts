@@ -117,6 +117,8 @@ export interface IOpenThread extends Entity<IOpenThread> {
   TurnItems: Record<string, IWireTurnItem>;
   /** Items asking a request that the last snapshot sent outside its window, so without a row. */
   RowlessRequestItemIds: string[];
+  /** Every held Stop and what came of it, oldest first. */
+  StopItemIds: string[];
   InheritedItems: Record<string, IWireTurnItem>;
   Timeline: string[];
   Rows: Record<string, ITimelineRow>;
@@ -157,6 +159,7 @@ export function getDefaultOpenThread(
     ContextTransfers: {},
     TurnItems: {},
     RowlessRequestItemIds: [],
+    StopItemIds: [],
     InheritedItems: {},
     Timeline: [],
     Rows: {},
@@ -237,6 +240,10 @@ function removeRow(draft: IOpenThread, id: string): void {
   delete draft.InheritedItems[id];
 }
 
+/** A Stop, or what came of one. */
+const isInterrupt = (item: IWireTurnItem): boolean =>
+  item.type === "run_interrupt_request" || item.type === "run_interrupt_result";
+
 const UNFINISHED_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 function oldestLocalOrdinal(draft: IOpenThread): number | null {
@@ -312,6 +319,7 @@ function applyTurnItem(draft: IOpenThread, wire: IWireTurnItem): void {
   if (held === undefined && hasPartialWindow(draft) && isUnloadedHistory(draft, payload)) return;
   const heldOrdinal = held?.ordinal;
   put(draft.TurnItems, payload);
+  if (held === undefined && isInterrupt(payload)) draft.StopItemIds.push(payload.id);
   placeRow(draft, payload, heldOrdinal);
   const watermark = draft.LatestLocalTurnOrdinal;
   if (hasPartialWindow(draft) && (watermark === null || payload.ordinal > watermark)) {
@@ -511,6 +519,9 @@ function applySnapshot(
   reconcile(draft.TurnItems, turnItems);
   draft.RowlessRequestItemIds = Object.values(turnItems)
     .filter((held) => "requestId" in held && rows[held.id] === undefined)
+    .map((held) => held.id);
+  draft.StopItemIds = Object.values(turnItems)
+    .filter(isInterrupt)
     .map((held) => held.id);
   reconcile(draft.InheritedItems, inherited);
   reconcile(draft.Rows, rows);
@@ -742,6 +753,7 @@ export function* threadLoadError(draft: IOpenThread): SelectorGenerator<string |
 
 function mergeOlderRows(draft: IOpenThread, items: IWireHistoryPage["items"]): void {
   const head: string[] = [];
+  const stops: string[] = [];
   const inPage = new Set<string>();
   for (const { sourceItemId: id, visibility, sourceThreadId, item } of items) {
     if (inPage.has(id)) continue;
@@ -758,8 +770,12 @@ function mergeOlderRows(draft: IOpenThread, items: IWireHistoryPage["items"]): v
     if (hasRow) continue;
     draft.Rows[id] = shape;
     if (!local) draft.InheritedItems[id] = item;
-    else draft.TurnItems[id] ??= item;
+    else if (draft.TurnItems[id] === undefined) {
+      draft.TurnItems[id] = item;
+      if (isInterrupt(item)) stops.push(id);
+    }
   }
+  if (stops.length > 0) draft.StopItemIds = [...stops, ...draft.StopItemIds];
   if (head.length === 0) return;
   draft.Timeline = [...head, ...draft.Timeline.filter((id) => !inPage.has(id))];
 }

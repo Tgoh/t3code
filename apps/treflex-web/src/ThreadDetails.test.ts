@@ -631,6 +631,7 @@ describe("detailsLayout", () => {
 
 describe("surface launcher shortcuts", () => {
   const actions = surfaceActions({
+    BrowserAvailable: false,
     TerminalAvailable: true,
     FilesAvailable: false,
     DiffAvailable: false,

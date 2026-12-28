@@ -1,11 +1,11 @@
 import {
+  AuthPreviewOperateScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   EnvironmentId,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
-  type SessionGrantInput,
   sessionGrantsScope,
   ThreadId,
 } from "@t3tools/contracts";
@@ -72,6 +72,7 @@ import {
   startCloneEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
+import { followBackgroundWork } from "./backgroundWork";
 import {
   type INewThreadDraft,
   storeDraftEffect,
@@ -82,6 +83,7 @@ import { rememberedModelsEffect } from "./Infrastructure/modelMemory";
 import { forgetPendingKeysEffect } from "./Infrastructure/pendingKeys";
 import { addProjectSettingsOf, type IAddProjectSettings } from "./addProjectPaths";
 import { editorChoices, type IEditors } from "./editors";
+import { followBrowser, getDefaultBrowser, type IBrowser } from "./Browser";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { moveDraftBranch, readHead } from "./newThreadWorkspace";
@@ -154,6 +156,7 @@ import {
   followDiagnostics,
   followMaintenance,
   followUsageScan,
+  followWorkflows,
   openView,
   showView,
   syncAddress,
@@ -208,6 +211,7 @@ import {
   clearSent,
   effectiveModel,
   effectiveRuntimeMode,
+  followBrowserTabs,
   followChanges,
   followWhitespace,
   followCheckout,
@@ -240,6 +244,8 @@ import {
   Files,
 } from "./ThreadSession";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
+import type { IWorkflowsPage } from "./WorkflowsPage";
+import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -264,7 +270,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
   /** The server's hostname as this client reaches it, which says whether they share a machine. */
   Hostname: string;
   /** What this client's session may do here, as the server answered at load. */
-  Session: SessionGrantInput;
+  Session: IEnvironmentSession;
   Replica: IReplica;
   Local: ISelection & {
     ThreadSessions: Record<string, IThreadSession>;
@@ -286,6 +292,9 @@ export interface IEnvironment extends Entity<IEnvironment> {
     ScheduledTasksPage: IScheduledTasksPage | null;
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
+    WorkflowsPage: IWorkflowsPage | null;
+    /** Unsent reasons for answers to workflow questions, by question. */
+    WorkflowReasons: Record<string, string>;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -305,7 +314,7 @@ export function* newEnvironment(
   fileAttachmentLimit: number | null,
   uploadRoute: IndirectUploadRoute | null,
   hostname: string,
-  session: SessionGrantInput,
+  session: IEnvironmentSession,
 ): ActionGenerator<IEnvironment> {
   const shell = yield* entity<IShell>(getDefaultShell(environmentId));
   const replica = yield* entity<IReplica>({
@@ -349,6 +358,8 @@ export function* newEnvironment(
     ScheduledTasksPage: null,
     AccessPage: null,
     DevicesPage: null,
+    WorkflowsPage: null,
+    WorkflowReasons: {},
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
@@ -471,10 +482,12 @@ export function* sessionOf(
   const held = draft.Local.ThreadSessions[threadId];
   if (held !== undefined) return held;
   const environmentId = draft.EnvironmentId;
+  const browser = yield* entity<IBrowser>(getDefaultBrowser(environmentId, threadId));
   const git = yield* entity<IGitWork>(getDefaultGitWork(environmentId, threadId));
   const terminal = yield* entity<ITerminal>(getDefaultTerminal(environmentId, threadId));
   draft.Local.ThreadSessions[threadId] = yield* entity<IThreadSession>({
     ...getDefaultThreadSession(environmentId, threadId, newThreadProjectId),
+    Browser: browser,
     Git: git,
     Terminal: terminal,
   });
@@ -529,15 +542,28 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   const placed = placedThreads(draft);
   for (const session of Object.values(draft.Local.ThreadSessions)) {
-    if (!placed.has(session.ThreadId)) yield* placeSession(session, null);
+    if (!placed.has(session.ThreadId) && (yield* placeSession(session, null)))
+      yield* followBrowserAt(draft, session, null);
     // A draft is never placed, but its page shows its checkout.
     if (session.NewThreadProjectId !== null) yield* handOff(followCheckout(session));
   }
   for (const [threadId, place] of placed) {
     const session = yield* sessionOf(draft, threadId);
-    if (yield* placeSession(session, place)) yield* openStream(draft, threadId);
+    if (!(yield* placeSession(session, place))) continue;
+    yield* openStream(draft, threadId);
+    yield* followBrowserAt(draft, session, place);
   }
 });
+
+/** Only the main thread's panel has browser tabs. */
+function* followBrowserAt(
+  draft: IEnvironment,
+  session: IThreadSession,
+  place: IThreadPlace,
+): ActionGenerator {
+  const allowed = sessionGrantsScope(draft.Session, AuthPreviewOperateScope);
+  yield* handOff(followBrowser(session.Browser, place === "main", allowed));
+}
 
 function* openStream(draft: IEnvironment, threadId: string): ActionGenerator {
   const discarded = yield* discards(draft);
@@ -1690,6 +1716,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session === undefined) return;
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
+    yield* handOff(followBackgroundWork(session));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1702,6 +1729,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
     yield* handOff(followChanges(session));
+    yield* handOff(followBackgroundWork(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
       yield* handOff(followWorkspace(session));
   },
@@ -1761,6 +1789,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Terminal/TabChanged"(draft, { ThreadId, ClosedHere }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followTerminalTab(session, ClosedHere));
+  },
+  *"Browser/TabsChanged"(draft, { ThreadId, Openers }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followBrowserTabs(session, Openers));
   },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);
@@ -1874,6 +1906,7 @@ export const Config = action(function* Config(
     applyConfigEvent(draft, message.Item);
     yield* followUsageScan(draft);
     const item = message.Item;
+    yield* followWorkflows(draft);
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);

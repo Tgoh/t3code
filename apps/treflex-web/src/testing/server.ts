@@ -146,6 +146,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/access")
   | typeof import("../Infrastructure/acpRegistry")
   | typeof import("../Infrastructure/address")
+  | typeof import("../Infrastructure/browserEffects")
   | typeof import("../Infrastructure/changedFilesMemory")
   | typeof import("../Infrastructure/clientActivity")
   | typeof import("../Infrastructure/closedTabsMemory")
@@ -179,7 +180,8 @@ type IEffectModule =
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/textGenerators")
   | typeof import("../Infrastructure/toasts")
-  | typeof import("../Infrastructure/usageMemory");
+  | typeof import("../Infrastructure/usageMemory")
+  | typeof import("../Infrastructure/workflows");
 
 type IExportOf<M> = M extends unknown ? M[keyof M] : never;
 
@@ -242,6 +244,7 @@ export async function connect({
     entries: [{ Thread: initialAddress, NewThreadIn: null, View: null }] as IAddress[],
     index: 0,
   };
+  const steps = new Set<IAddress>();
   const address = {
     history,
     get thread() {
@@ -294,8 +297,18 @@ export async function connect({
       else {
         history.entries.splice(history.index + 1, Infinity, next);
         history.index += 1;
+        if (effect.Step === true) steps.add(next);
       }
     },
+    stepBack: () => {
+      if (!steps.has(history.entries[history.index]!)) return false;
+      history.index -= 1;
+      void fireResource(runtime, environment(), "Device/History", {
+        Address: copy(history.entries[history.index]!),
+      });
+      return true;
+    },
+    workflowRun: () => null,
     storedClientSettings: () => null,
     rememberedModels: () => models,
     rememberModel: (effect) => {
@@ -330,6 +343,8 @@ export async function connect({
     dismissToast: () => {},
     composerCaret: () => null,
     typingElsewhere: () => false,
+    browserVisits: () => [],
+    changeBrowserVisits: () => [],
     ...commands,
     storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
     storedNewThreads: () =>

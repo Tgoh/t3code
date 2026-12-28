@@ -13,7 +13,12 @@ import { installDevHook } from "./devHook";
 import { openExternalLinksInSafari } from "./externalLinks";
 import { accessImplementations, accessList, connectLink } from "./Infrastructure/accessImpl";
 import { acpRegistryImplementations } from "./Infrastructure/acpRegistryImpl";
-import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/address";
+import {
+  addressHistory,
+  addressImpl,
+  stepBackImpl,
+  writeAddressImpl,
+} from "./Infrastructure/address";
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
 import {
   providerInstall,
@@ -34,6 +39,8 @@ import {
   updateServerSettingsImpl,
   usageSummaryImpl,
 } from "./Infrastructure/settingsImpl";
+import { browserImplementations } from "./Infrastructure/browserImpl";
+import { browserSessions } from "./Infrastructure/browserSessions";
 import { provideMinute } from "./Infrastructure/clock";
 import { commandOutput } from "./Infrastructure/commandOutput";
 import {
@@ -70,6 +77,7 @@ import {
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
+  forceStopImpl,
   stopLocalServerImpl,
   projectCommandImpl,
   threadCommandImpl,
@@ -151,6 +159,7 @@ import { terminalList } from "./Infrastructure/terminalList";
 import { terminalSession } from "./Infrastructure/terminalSession";
 import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
+import { workflowImplementations, workflowRuns } from "./Infrastructure/workflowsImpl";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
 import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
@@ -188,6 +197,7 @@ runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
 runtime.registerImplementation(startTurnImpl);
 runtime.registerImplementation(stopThreadImpl);
+runtime.registerImplementation(forceStopImpl);
 runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
@@ -293,6 +303,10 @@ for (const deviceImpl of deviceImplementations) {
   runtime.registerImplementation(deviceImpl);
 }
 runtime.registerResourceType("deviceState", deviceState);
+for (const workflowImpl of workflowImplementations) {
+  runtime.registerImplementation(workflowImpl);
+}
+runtime.registerResourceType("workflowRuns", workflowRuns);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerImplementation(saveProviderInstanceImpl);
 runtime.registerImplementation(checkProvidersImpl);
@@ -312,6 +326,10 @@ runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);
 runtime.registerResourceType("hostResources", hostResources);
 runtime.registerResourceType("localServers", localServers);
+for (const browserImpl of browserImplementations) {
+  runtime.registerImplementation(browserImpl);
+}
+runtime.registerResourceType("browserSessions", browserSessions);
 runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);
@@ -328,6 +346,7 @@ runtime.registerImplementation(voiceModelCommandImpl);
 runtime.registerImplementation(delayImpl);
 runtime.registerImplementation(addressImpl);
 runtime.registerImplementation(writeAddressImpl);
+runtime.registerImplementation(stepBackImpl);
 runtime.registerResourceType("addressHistory", addressHistory);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);

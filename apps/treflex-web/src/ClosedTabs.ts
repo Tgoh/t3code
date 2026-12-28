@@ -1,3 +1,4 @@
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -25,7 +26,12 @@ const sameTab = (left: IClosedTab, right: IClosedTab) =>
 function* keepTabs(draft: IEnvironment, tabs: IClosedTab[]): ActionGenerator {
   if (tabs.length === 0 && draft.Local.ClosedTabs.length === 0) return;
   draft.Local.ClosedTabs = tabs;
-  yield* storeClosedTabsEffect({ Tabs: tabs });
+  yield* storeClosedTabsEffect({
+    Tabs: tabs.filter(
+      ({ Surface }) =>
+        Surface.Kind !== "browser" || Surface.Page.ProfileId !== INCOGNITO_BROWSER_PROFILE_ID,
+    ),
+  });
 }
 
 // Follows `remember` in apps/web/src/closedViewStore.ts.

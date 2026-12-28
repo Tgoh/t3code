@@ -695,6 +695,48 @@ export function childRequest(thread: IWireThreadShell): ISubagentRequest | null 
   );
 }
 
+function sideChatRequest(thread: IWireThreadShell): ISubagentRequest | null {
+  if (thread.lineage.sideChat !== true) return null;
+  return requestOf(thread) ?? (waitsOnUser(thread) ? "user_input" : null);
+}
+
+export interface IChildInput {
+  ThreadId: string;
+  Title: string;
+  SideChat: boolean;
+  Request: ISubagentRequest;
+}
+
+export const asksUser = (thread: IWireThreadShell): boolean =>
+  requestOf(thread) !== null || waitsOnUser(thread);
+
+// Follows childThreadInputsAtomFamily in packages/client-runtime/src/state/threadShell.ts, without
+// tasks delegated to linked environments.
+/** The subagents and side chats below a thread that wait on the user, the nearest first. */
+export function childInputs(threads: IShell["Threads"], threadId: string): IChildInput[] {
+  const asking = new Map<string, IChildInput>();
+  const children = new Map<string, string[]>();
+  for (const thread of Object.values(threads)) {
+    const { parentThreadId, relationshipToParent, sideChat } = thread.lineage;
+    if (parentThreadId === null || (relationshipToParent !== "subagent" && sideChat !== true))
+      continue;
+    const siblings = children.get(parentThreadId);
+    if (siblings === undefined) children.set(parentThreadId, [thread.id]);
+    else siblings.push(thread.id);
+    if ((childRequest(thread) ?? sideChatRequest(thread)) === null) continue;
+    asking.set(thread.id, {
+      ThreadId: thread.id,
+      Title: thread.title,
+      SideChat: sideChat === true,
+      Request: requestOf(thread) ?? "user_input",
+    });
+  }
+  if (asking.size === 0) return [];
+  const seen = new Set([threadId]);
+  for (const parent of seen) for (const child of children.get(parent) ?? []) seen.add(child);
+  return [...seen].flatMap((id) => (id === threadId ? [] : (asking.get(id) ?? [])));
+}
+
 /** A user-only card or wait keeps its mark through roll-ups; rows see it as user_input. */
 type IRolledUpRequest = ISubagentRequest | "user_only_input";
 
@@ -741,7 +783,7 @@ export function* subagentRequests(
   for (const child of Object.values(threads)) {
     const parentId = child.lineage.parentThreadId;
     if (child.lineage.sideChat === true) {
-      const request = requestOf(child) ?? (waitsOnUser(child) ? "user_input" : null);
+      const request = sideChatRequest(child);
       if (parentId !== null && request !== null)
         requests[parentId] = stronger(requests[parentId], request);
       continue;

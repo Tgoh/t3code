@@ -47,7 +47,7 @@ Root
    └─ Local              (only this client knows it)
       ├─ ThreadSessions: draft, attachments, panels; diff panel, terminal, git work, git status
       ├─ Dictation: the microphone and the server's voice models
-      ├─ UsagePage, ArchivePage: the open page's reads
+      ├─ UsagePage, ArchivePage, WorkflowsPage: the open page's reads
       └─ Preferences, sidebar shelves, system scheme
 ```
 
