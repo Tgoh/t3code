@@ -1,5 +1,14 @@
 // Follows the Microphone group of apps/web/src/components/settings/VoiceSettingsPanel.tsx, with
 // MicrophoneOrderList.tsx and MicrophoneTest.tsx beside it. The order has step buttons, not dragging.
+import {
+  forgetMicrophone,
+  type MicrophoneEntry,
+  microphoneEntryKey,
+  microphoneOrder,
+  moveMicrophone,
+  preferredMicrophone,
+  rememberMicrophones,
+} from "@t3tools/client-runtime/voice-input";
 import type { VoiceShortcutMode } from "@t3tools/contracts";
 import { createMemo, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
@@ -19,15 +28,6 @@ import type { IWireClientSettings } from "./Infrastructure/settings";
 import { setPreferences } from "./Preferences";
 import { writeSetting } from "./Settings";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
-import {
-  forgetMicrophone,
-  type MicrophoneEntry,
-  microphoneEntryKey,
-  microphoneOrder,
-  moveMicrophone,
-  preferredMicrophone,
-  rememberMicrophones,
-} from "./stockFiles";
 import { Button } from "./ui/Button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 

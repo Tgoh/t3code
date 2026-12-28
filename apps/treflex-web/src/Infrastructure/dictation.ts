@@ -1,4 +1,5 @@
 import {
+  type MicrophoneEntry,
   openSpeechStream,
   throwIfVoiceTranscriptionAborted,
   VoiceInputController,
@@ -37,7 +38,6 @@ import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import { ATTACH_RECORDING_EVENT, type IAttachRecording } from "../composerFocus";
-import type { MicrophoneEntry } from "../stockFiles";
 import { chooseMicrophone, requestMicrophone } from "./microphones";
 import { isServerError, serverFailure, serverFetch } from "./serverError";
 import { type Wire, wireCodec } from "./wire";

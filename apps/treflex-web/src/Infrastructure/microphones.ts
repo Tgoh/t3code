@@ -1,8 +1,12 @@
 // Follows browserMicrophones.ts and requestMicrophone.ts in apps/web/src/speech, without the
 // desktop app's audio service restart.
-import { type MicrophoneEntry, preferredMicrophoneId } from "../stockFiles";
+import {
+  type BrowserMicrophone,
+  type MicrophoneEntry,
+  preferredMicrophoneId,
+} from "@t3tools/client-runtime/voice-input";
 
-export type IMicrophone = Pick<MediaDeviceInfo, "deviceId" | "label">;
+export type IMicrophone = BrowserMicrophone;
 
 /** The audio inputs the browser reports. Ids and labels stay empty until it has permission. */
 export async function listMicrophones(): Promise<IMicrophone[]> {

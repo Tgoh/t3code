@@ -49,6 +49,19 @@ export {
   VOICE_AUDIO_GRANT_STORAGE_KEY,
   voiceAudioGrantSavedKey,
 } from "./destination.ts";
+export {
+  type BrowserMicrophone,
+  forgetMicrophone,
+  isSystemDefaultDeviceId,
+  type MicrophoneEntry,
+  microphoneEntryKey,
+  microphoneOrder,
+  moveMicrophone,
+  preferMicrophone,
+  preferredMicrophone,
+  preferredMicrophoneId,
+  rememberMicrophones,
+} from "./microphoneOrder.ts";
 export { recentRecordingPeaks, recordingFile, recordingPeaks, waveformBars } from "./recording.ts";
 export { openSpeechStream } from "./stream.ts";
 export {

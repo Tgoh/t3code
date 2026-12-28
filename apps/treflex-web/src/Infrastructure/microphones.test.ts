@@ -1,6 +1,6 @@
+import type { MicrophoneEntry } from "@t3tools/client-runtime/voice-input";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { MicrophoneEntry } from "../stockFiles";
 import { chooseMicrophone, requestMicrophone } from "./microphones";
 
 afterEach(() => vi.unstubAllGlobals());
