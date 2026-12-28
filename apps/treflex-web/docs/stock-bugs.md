@@ -364,6 +364,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28, with the server's answers replaced by a stand-in; the cause wasn't looked into.
 - **Treflex:** not affected.
 
+## Usage: the environment and provider pickers run under the period picker on a phone
+
+- **Where:** the header in `apps/web/src/components/usage/UsagePage.tsx`, whose picker breadcrumbs have a minimum width.
+- **What goes wrong:** at 390 px, with the Past 24h and Tokens pickers showing, the provider picker's text overlaps "Past 24h".
+- **Status:** reproduced on 2026-12-28 in Chromium at 390 px.
+- **Treflex:** not affected; it has neither picker.
+
 ## Usage limits: spending a hub account's last reset credit can hide the outcome
 
 - **Where:** `PoolSegment` in `apps/web/src/components/usage/UsageLimitsPooled.tsx`, which renders `RedeemableSegment` only while `account.redeem` is set.
