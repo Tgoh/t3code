@@ -328,11 +328,16 @@ Settings opens in place of the thread view, not as stock's modal, and keeps the 
 
 ## Unmatched: voice input
 
-Dictation transcribes on this client's own server with a local model, as stock's environment destination does. The destination is a per-device choice in `localStorage` (Off, or the server), not shared with stock on another port.
+Dictation transcribes on this client's own server with a local model, as stock's environment destination does, or sends the recording through that server to a cloud service (OpenAI, Grok, OpenRouter, ElevenLabs) once someone picks one and it holds a key. The destination is a per-device choice in `localStorage`, not shared with stock on another port. The keys are the server's, so a key saved here or in stock serves both.
 
-- No cloud destinations (OpenAI, Grok, OpenRouter): they bill the person's provider key, and their key setup isn't built here. Stock's keys stay on the server, so adding them is a client change only.
-- No transcript cleanup, dictionary (personal or project), correction cue, language select, microphone order or test, hardware or unload settings, model compare, linking or removal. The project's name is still sent as a recognition hint.
-- The shortcut toggles; stock's "hold to talk" mode isn't built. Escape cancels a recording.
+- The cloud services are tested against stand-in answers only, never with a real key, so what each one accepts and returns is unproven here.
+- Silence filtering stays switchable with OpenAI, which handles silence itself; stock disables the switch and says so.
+- OpenRouter's model list doesn't stop dictation when it no longer has the chosen model: Voice settings says so, and the server refuses the recording.
+- No model browser: comparing, searching, linking and removing models.
+- Until someone picks a mode, the dictation shortcut toggles. Stock starts on Auto, where a tap toggles and holding records until it's let go.
+- Microphones are reordered with the arrow buttons only; stock's can also be dragged.
+- A project's dictionary is on its page in Projects, where stock picks the project at the top of Voice. Stock can also give a project its own cleanup model there; here that model is set for the whole server.
+- Transcript cleanup is tested against a stand-in answer only, never a real model.
 - With no destination picked, the message box and a question's answer open Voice settings, and a comment card on lines hides its mic. Stock starts straight away on the PC's own server.
 - Leaving an issue's or pull request's comment box keeps its recording going under the title at the top of the window, and the words still land in the box. Stock discards it. On the Workflows page, leaving the page closes its issue or pull request, and then the words are lost with "Draft unavailable".
 - "Add to agent" on a pull request's lines is off while it's being dictated, where stock waits for the words.
