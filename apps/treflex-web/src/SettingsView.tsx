@@ -118,6 +118,7 @@ import { Textarea } from "./ui/Textarea";
 import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
+import { TelemetrySettings } from "./TelemetrySettings";
 import { TypographySettings } from "./TypographySettings";
 import { MicrophoneSettings } from "./MicrophoneSettings";
 import { EngineRows } from "./SpeechSettings";
@@ -194,6 +195,7 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={page() === "general"}>
                 <Sections sections={SETTINGS_SECTIONS.general} />
+                <TelemetrySettings />
               </Match>
               <Match when={page() === "chat"}>
                 <Sections sections={SETTINGS_SECTIONS.chat} />

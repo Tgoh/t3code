@@ -1953,6 +1953,13 @@ const HOST_SEARCH_ITEMS = sourceControlClients.definitions.flatMap(
 // The rows built outside SETTINGS_SECTIONS, so search finds them too.
 const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   {
+    Id: "telemetry",
+    Title: "Telemetry",
+    Page: "general",
+    Description:
+      "Privacy analytics usage data tracking opt out diagnostics crash reports off minimal full",
+  },
+  {
     Id: "colorScheme",
     Title: "Color scheme",
     Page: "appearance",

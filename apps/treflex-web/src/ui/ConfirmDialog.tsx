@@ -9,14 +9,16 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "./AlertDialog";
-import { Button } from "./Button";
+import { Button, type ButtonVariant } from "./Button";
 
-/** Asks before something that can't be undone. Render it in a `Presence`, as any dialog. */
+/** Asks before something happens. Render it in a `Presence`, as any dialog. */
 export function ConfirmDialog(props: {
   question: string;
   consequence?: string;
   /** The confirming button's text. */
   action: string;
+  /** The confirming button's look; destructive unless set. */
+  variant?: ButtonVariant;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -32,7 +34,7 @@ export function ConfirmDialog(props: {
         <AlertDialogFooter>
           <AlertDialogClose variant="outline">Cancel</AlertDialogClose>
           <Button
-            variant="destructive"
+            variant={props.variant ?? "destructive"}
             onClick={() => {
               props.onConfirm();
               props.onClose();
