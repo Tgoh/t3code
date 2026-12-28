@@ -42,12 +42,12 @@ import {
 export const shownHead = (panel: IPullRequestPanel): string | null =>
   panel.SeenHead ?? panel.Detail?.headSha ?? null;
 
-const headPin = (panel: IPullRequestPanel) => {
+export const headPin = (panel: IPullRequestPanel) => {
   const head = shownHead(panel);
   return head === null ? {} : { expectedHeadSha: head };
 };
 
-function* readAgain(draft: IPullRequestPanel): ActionGenerator {
+export function* readAgain(draft: IPullRequestPanel): ActionGenerator {
   yield* handOff(loadPullRequest(draft));
   yield* handOff(loadActivity(draft));
 }

@@ -1,12 +1,7 @@
 // What the pull request tab's Summary and Timeline share, from apps/web/src/components/pullRequest.
-import {
-  pullRequestReactionEmoji,
-  pullRequestReactionName,
-  pullRequestReactionTooltip,
-} from "@t3tools/client-runtime/pull-request-reactions";
-import type { PullRequestDetail, PullRequestReaction } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createContext, For, onSettled, Show, untrack, useContext } from "solid-js";
+import { type Accessor, createContext, onSettled, Show, untrack, useContext } from "solid-js";
 import { useDispatch, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
@@ -28,6 +23,8 @@ export interface IPullRequestPage {
   panel: Accessor<IPullRequestPanel>;
   detail: Accessor<PullRequestDetail>;
   host: IHostMarkdown;
+  /** Whether this session may write to hosts. */
+  allowed: Accessor<boolean>;
   addToChat: (item: IConversationItem) => void;
 }
 
@@ -39,6 +36,7 @@ export function PullRequestPage(props: {
   panel: IPullRequestPanel;
   detail: PullRequestDetail;
   host: IHostMarkdown;
+  allowed: boolean;
   children: JSX.Element;
 }) {
   const session = useProvider(ThreadSession);
@@ -47,6 +45,7 @@ export function PullRequestPage(props: {
     panel: () => props.panel,
     detail: () => props.detail,
     host: untrack(() => props.host),
+    allowed: () => props.allowed,
     addToChat: (item) => {
       const activity = props.panel.Activity;
       const comment = activity && commentRecord(props.detail, activity, item);
@@ -91,32 +90,6 @@ export function MoreReplies(props: { item: IThreadItem }) {
           )}
         </Show>
       </div>
-    </Show>
-  );
-}
-
-export function Reactions(props: { reactions: ReadonlyArray<PullRequestReaction> | undefined }) {
-  return (
-    <Show when={props.reactions?.length}>
-      <span class="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
-        <For each={props.reactions} keyed={(reaction) => reaction.content}>
-          {(reaction) => (
-            <span
-              role="img"
-              aria-label={`${pullRequestReactionName(reaction().content)}, ${reaction().count}`}
-              data-tip={pullRequestReactionTooltip(reaction())}
-              class={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs ${
-                reaction().viewerHasReacted
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border/70 bg-muted/40 text-muted-foreground"
-              }`}
-            >
-              <span>{pullRequestReactionEmoji(reaction().content)}</span>
-              <span class="tabular-nums">{reaction().count}</span>
-            </span>
-          )}
-        </For>
-      </span>
     </Show>
   );
 }

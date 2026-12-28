@@ -1,6 +1,7 @@
 // Follows PullRequestDetailPanel.tsx, PullRequestDetailCrumbs.tsx, PullRequestDetailLayout.tsx,
 // PullRequestCopyableCode.tsx, PullRequestBaseBranch.tsx, PullRequestChecksPopover.tsx and
 // PullRequestsUnavailableState.tsx in apps/web/src/components/pullRequest.
+import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type { PullRequestDetail } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
@@ -43,7 +44,9 @@ import {
   UpdateBranchButtons,
   usePullRequestStanding,
 } from "./PullRequestControls";
+import { PullRequestComposer } from "./PullRequestComposer";
 import { reviewersOf } from "./pullRequestConversation";
+import { PullRequestEditButton } from "./PullRequestField";
 import {
   ActorLabel,
   changeRequestTerms,
@@ -60,14 +63,16 @@ import {
 } from "./pullRequestLook";
 import { hostMarkdown } from "./pullRequestMarkdown";
 import { lastScroll, PullRequestPage, RelativeTime } from "./PullRequestParts";
-import { afterAction } from "./pullRequestRules";
+import { withUnsaved } from "./pullRequestRules";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
+import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
 import ThreadSession from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/Empty";
+import { Input } from "./ui/Input";
 import { MenuItem, MenuPopup, MenuSeparator, openMenuFromKeys } from "./ui/Menu";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { PopoverPopup } from "./ui/Popover";
@@ -355,7 +360,105 @@ const ReceivesFrom = (props: { class: string }) => (
   />
 );
 
-function TitleBody(props: { detail: PullRequestDetail; standing: IStanding }) {
+/** The title, which can be changed in place where the host allows it. */
+function Title(props: { panel: IPullRequestPanel; detail: PullRequestDetail; allowed: boolean }) {
+  const dispatch = useDispatch();
+  const edit = () => props.panel.Edits.title ?? null;
+  const name = () => {
+    const { singular } = changeRequestTerms(props.detail.url);
+    return `${singular.charAt(0).toUpperCase()}${singular.slice(1)} title`;
+  };
+  let button: HTMLButtonElement | undefined;
+  let opened = false;
+  const type = (text: string) => void dispatch(editText, props.panel.$Id, "title", text);
+  const backToButton = (done: Promise<unknown>) =>
+    void done.then(() => {
+      flush();
+      button?.focus({ preventScroll: true });
+    });
+  const cancel = () => backToButton(dispatch(cancelEdit, props.panel.$Id, "title"));
+  // The new title shows at once, so the button is back before the host answers.
+  const save = () => {
+    void dispatch(saveTitle, props.panel.$Id);
+    flush();
+    button?.focus({ preventScroll: true });
+  };
+  return (
+    <Show
+      when={edit()}
+      fallback={
+        <div class="group flex min-h-7 min-w-0 items-center gap-1 sm:min-h-6">
+          <h1
+            class="line-clamp-2 min-w-0 flex-1 text-base leading-snug font-semibold wrap-anywhere"
+            dir={textDirection(props.detail.title)}
+            data-tip={props.detail.title}
+          >
+            {props.detail.title}
+          </h1>
+          <Show when={props.allowed && canEditPullRequestChangeRequest(props.detail)}>
+            <PullRequestEditButton
+              ref={(element) => {
+                button = element;
+              }}
+              label="Edit title"
+              onClick={() => {
+                opened = true;
+                type(props.detail.title);
+              }}
+            />
+          </Show>
+        </div>
+      }
+    >
+      {(held) => (
+        <div
+          class="space-y-2"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }}
+        >
+          <Input
+            ref={(element: HTMLInputElement) => {
+              if (opened) queueMicrotask(() => element.focus({ preventScroll: true }));
+            }}
+            size="sm"
+            value={held().Text}
+            dir={textDirection(held().Text) ?? "auto"}
+            aria-label={name()}
+            onInput={(event) => type(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+              event.preventDefault();
+              save();
+            }}
+          />
+          <div class="flex justify-end gap-2">
+            <Button size="xs" variant="ghost" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={props.panel.NewTitle !== null || held().Text.trim() === ""}
+              onClick={save}
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+function TitleBody(props: {
+  panel: IPullRequestPanel;
+  detail: PullRequestDetail;
+  standing: IStanding;
+}) {
   const checkout = () =>
     sourceControlClients.get(props.detail.provider).checkoutCommand({
       number: props.detail.number,
@@ -366,12 +469,7 @@ function TitleBody(props: { detail: PullRequestDetail; standing: IStanding }) {
     });
   return (
     <div class="mt-1 min-w-0 px-4 pb-4">
-      <h1
-        class="line-clamp-2 min-w-0 text-base leading-snug font-semibold wrap-anywhere"
-        dir={textDirection(props.detail.title)}
-      >
-        {props.detail.title}
-      </h1>
+      <Title panel={props.panel} detail={props.detail} allowed={props.standing.allowed()} />
       <div class="mt-2 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <span class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
           <ActorLabel actor={props.detail.author} url={props.detail.url} />
@@ -811,7 +909,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
             inert={folded()}
             class={`min-h-0 overflow-hidden transition-[opacity,transform] ease-out motion-reduce:transform-none motion-reduce:transition-none ${folded() ? "-translate-y-1 opacity-0 duration-100" : "translate-y-0 opacity-100 delay-50 duration-150"}`}
           >
-            <TitleBody detail={props.detail} standing={standing} />
+            <TitleBody panel={props.panel} detail={props.detail} standing={standing} />
           </div>
         </div>
         <NewCommitsNotice panel={props.panel} detail={props.detail} />
@@ -849,6 +947,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
           panel={props.panel}
           detail={props.detail}
           host={hostMarkdown(untrack(() => props.detail))}
+          allowed={standing.allowed()}
         >
           <Pane mounted={mounted("summary")} front={tab() === "summary"}>
             <PullRequestSummaryTab onScroll={(scroller) => onScroll("summary", scroller)} />
@@ -856,6 +955,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
           <Pane mounted={mounted("timeline")} front={tab() === "timeline"}>
             <PullRequestTimelineTab onScroll={(scroller) => onScroll("timeline", scroller)} />
           </Pane>
+          <PullRequestComposer />
         </PullRequestPage>
       </div>
     </div>
@@ -864,8 +964,8 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
 
 export function PullRequestPanel(props: { panel: IPullRequestPanel }) {
   const detail = createMemo(() => {
-    const { Acting, Detail } = props.panel;
-    return Detail === null || Acting === null ? Detail : afterAction(Detail, Acting.Action);
+    const { Detail } = props.panel;
+    return Detail === null ? null : withUnsaved(Detail, props.panel);
   });
   return (
     <div class="min-h-0 flex-1">

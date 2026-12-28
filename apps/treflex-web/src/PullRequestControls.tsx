@@ -24,6 +24,7 @@ import {
   GitPullRequestArrow,
   GitPullRequestClosed,
   GitPullRequestDraft,
+  MessageSquare,
   Play,
   RotateCcw,
   Trash2,
@@ -58,6 +59,7 @@ import {
   projectMergeMethod,
   viewerReview,
 } from "./pullRequestRules";
+import { openComposer } from "./PullRequestWriting";
 import { rowConnection } from "./Shell";
 import { Alert, AlertAction, AlertDescription } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
@@ -120,7 +122,10 @@ export function usePullRequestStanding(props: {
     method,
     primary,
     act,
-    acting: () => props.panel.Acting?.Action ?? null,
+    acting: (): PullRequestAction | null => {
+      const { Acting, Posting } = props.panel;
+      return Acting?.Action ?? (Posting === "comment" ? null : Posting);
+    },
     armed: () => props.detail.state === "open" && props.detail.autoMergeEnabled === true,
     mergesInStack,
     mergesAlone,
@@ -198,7 +203,7 @@ function ConfirmButton(props: {
   );
 }
 
-const APPROVAL_NOTE =
+export const APPROVAL_NOTE =
   "Without write access, your approval is visible but doesn't count toward required reviews.";
 
 function ApproveButton(props: {
@@ -216,8 +221,26 @@ function ApproveButton(props: {
     !props.standing.mergesInStack() &&
     props.standing.primary() !== "merge" &&
     props.standing.primary() !== "enable-auto-merge";
+  const variant = () => (emphasized() ? "default" : "outline");
   return (
-    <Show when={review()}>
+    <Show
+      when={props.panel.Written.Review.trim() === "" ? review() : null}
+      fallback={
+        <Show when={review()}>
+          <span class="inline-flex shrink-0" data-tip="Finish review">
+            <Button
+              size="xs"
+              variant={variant()}
+              aria-label="Finish review"
+              onClick={() => void dispatch(openComposer, props.panel.$Id, "review")}
+            >
+              <MessageSquare aria-hidden="true" class="size-3.5" />
+              <span class={NARROW_HIDES}>Finish review</span>
+            </Button>
+          </span>
+        </Show>
+      }
+    >
       {(held) => (
         <Show
           when={held() === "approve" && !props.panel.Approved}
@@ -241,7 +264,7 @@ function ApproveButton(props: {
             running={props.panel.Approving ? "Approving..." : null}
             disabled={props.panel.Approving}
             note={advisory() ? APPROVAL_NOTE : null}
-            variant={emphasized() ? "default" : "outline"}
+            variant={variant()}
             textClass={(busy) => (busy ? "" : NARROW_HIDES)}
             onConfirm={() => void dispatch(approvePullRequest, props.panel.$Id)}
           />

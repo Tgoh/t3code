@@ -169,6 +169,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/providerSetup")
+  | typeof import("../Infrastructure/pullRequestDrafts")
   | typeof import("../Infrastructure/pullRequests")
   | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/scheduledTasks")
@@ -337,6 +338,8 @@ export async function connect({
     licenseNotices: () => [],
     databaseNoticeDismissed: () => false,
     storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
+    storedPullRequestDraft: () => null,
+    storePullRequestDraft: () => {},
     storedStash: () => [],
     storeSideChatFork: (effect) => {
       if (effect.Fork !== null) sideChatForks.set(effect.ThreadId, copy(effect.Fork));

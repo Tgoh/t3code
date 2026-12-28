@@ -1,4 +1,5 @@
 import { canPerformPullRequestAction } from "@t3tools/client-runtime/pull-request-actions";
+import { applyPendingPullRequestReactions } from "@t3tools/client-runtime/pull-request-reactions";
 import { isStalePullRequestReply } from "@t3tools/client-runtime/pull-request-reply";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type {
@@ -8,6 +9,9 @@ import type {
   PullRequestChecksState,
   PullRequestDetail,
   PullRequestMergeMethod,
+  PullRequestReaction,
+  PullRequestReactionContent,
+  PullRequestReviewVerdict,
   PullRequestSummary,
   PullRequestUpdateMethod,
   ServerSettings,
@@ -15,6 +19,7 @@ import type {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { IWireServerConfig } from "./Infrastructure/settings";
+import type { IPullRequestPanel } from "./PullRequest";
 import { reviewersOf } from "./pullRequestConversation";
 
 // Follows pullRequestDetail.logic.ts and PullRequestDetailPanel.tsx in
@@ -279,6 +284,75 @@ export function readableFailure(message: string, hint: string): string {
     .slice(0, LONGEST - 1)
     .replace(/[\uD800-\uDBFF]$/u, "")
     .trimEnd()}…`;
+}
+
+/** An approval stands on its own; any other review has to say something. */
+export const canSubmitReview = (verdict: PullRequestReviewVerdict, summary: string): boolean =>
+  verdict === "approve" || summary.trim() !== "";
+
+/** The pull request as the changes still being saved leave it. */
+export function withUnsaved(
+  detail: PullRequestDetail,
+  { Acting, NewTitle, NewBody }: Pick<IPullRequestPanel, "Acting" | "NewTitle" | "NewBody">,
+): PullRequestDetail {
+  const acted = Acting === null ? detail : afterAction(detail, Acting.Action);
+  if (NewTitle === null && NewBody === null) return acted;
+  return { ...acted, title: NewTitle ?? acted.title, body: NewBody?.Text ?? acted.body };
+}
+
+interface IPendingReaction {
+  Reacted: boolean;
+  Saved: boolean;
+  /** Tells this press from a later one of the same reaction. */
+  Press: number;
+}
+
+export type IReacting = Record<
+  string,
+  Partial<Record<PullRequestReactionContent, IPendingReaction>>
+>;
+
+/** The reactions with the presses the host hasn't listed yet. */
+export const shownReactions = (
+  reactions: ReadonlyArray<PullRequestReaction>,
+  pending: IReacting[string] | undefined,
+): ReadonlyArray<PullRequestReaction> =>
+  applyPendingPullRequestReactions(
+    reactions,
+    new Map(
+      Object.entries(pending ?? {}).map(([content, { Reacted }]) => [
+        content as PullRequestReactionContent,
+        { reacted: Reacted },
+      ]),
+    ),
+  );
+
+/** Drops the saved presses that the host's own list now shows. */
+export function unsettledReactions(
+  reacting: IReacting,
+  activity: Pick<PullRequestActivity, "comments" | "reviewThreads">,
+): IReacting {
+  if (Object.keys(reacting).length === 0) return reacting;
+  const comments = [
+    ...activity.comments,
+    ...activity.reviewThreads.flatMap((thread) => thread.comments),
+  ];
+  const listed = (id: string, content: string) =>
+    comments
+      .find((comment) => comment.id === id)
+      ?.reactions?.find((reaction) => reaction.content === content)?.viewerHasReacted === true;
+  const kept = Object.entries(reacting).map(
+    ([id, pending]) =>
+      [
+        id,
+        Object.fromEntries(
+          Object.entries(pending).filter(
+            ([content, { Saved, Reacted }]) => !Saved || listed(id, content) !== Reacted,
+          ),
+        ),
+      ] as const,
+  );
+  return Object.fromEntries(kept.filter(([, pending]) => Object.keys(pending).length > 0));
 }
 
 /** The actions the viewer may take now. */

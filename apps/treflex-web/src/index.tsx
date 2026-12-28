@@ -119,6 +119,10 @@ import {
   storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
 import {
+  storedPullRequestDraftImpl,
+  storePullRequestDraftImpl,
+} from "./Infrastructure/pullRequestDrafts";
+import {
   addToStashImpl,
   stashChanges,
   storedStashImpl,
@@ -258,6 +262,8 @@ runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
 runtime.registerImplementation(forgetPendingKeysImpl);
 runtime.registerImplementation(settlePendingKeysImpl);
+runtime.registerImplementation(storedPullRequestDraftImpl);
+runtime.registerImplementation(storePullRequestDraftImpl);
 runtime.registerImplementation(storedStashImpl);
 runtime.registerImplementation(addToStashImpl);
 runtime.registerImplementation(takeFromStashImpl);

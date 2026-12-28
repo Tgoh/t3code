@@ -2,11 +2,16 @@ import type {
   PullRequestActionInput,
   PullRequestActivity,
   PullRequestChecks,
+  PullRequestCommentUpdateInput,
   PullRequestDetail,
+  PullRequestFilterOptions,
+  PullRequestReactionInput,
   PullRequestRef,
+  PullRequestReferenceSigil,
   PullRequestStack,
   PullRequestSubmitReviewInput,
   PullRequestSummary,
+  PullRequestThreadResolutionInput,
   PullRequestUpdateInput,
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
@@ -65,6 +70,35 @@ interface IReviewPullRequestEffect extends Effect, IPullRequestRead {
   Input: IAbout<PullRequestSubmitReviewInput>;
 }
 
+interface ICommentOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "commentOnPullRequest";
+  Body: string;
+}
+
+interface IEditPullRequestCommentEffect extends Effect, IPullRequestRead {
+  $Type: "editPullRequestComment";
+  Input: IAbout<PullRequestCommentUpdateInput>;
+}
+
+interface IResolvePullRequestThreadEffect extends Effect, IPullRequestRead {
+  $Type: "resolvePullRequestThread";
+  Input: IAbout<PullRequestThreadResolutionInput>;
+}
+
+interface IReactOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "reactOnPullRequest";
+  Input: IAbout<PullRequestReactionInput>;
+}
+
+interface IPullRequestMentionsEffect extends Effect {
+  $Type: "pullRequestMentions";
+  EnvironmentId: string;
+  ProjectId: string;
+  Sigil: "@" | PullRequestReferenceSigil;
+  /** Null for the host's own first few. */
+  Query: string | null;
+}
+
 declare module "treflex" {
   interface ResourceTypeRegistry {
     /**
@@ -110,6 +144,12 @@ export const forgetPullRequestEffect = defineEffect<IForgetPullRequestEffect, vo
   "forgetPullRequest",
 );
 
+/** The people `@` can name in a project's repository, or what `#` and `!` can link there. */
+export const pullRequestMentionsEffect = defineEffect<
+  IPullRequestMentionsEffect,
+  PullRequestFilterOptions
+>("pullRequestMentions");
+
 // Every effect below changes the pull request on its host, as the account the server is signed in
 // with.
 
@@ -125,4 +165,20 @@ export const updatePullRequestEffect = defineEffect<IUpdatePullRequestEffect, vo
 
 export const reviewPullRequestEffect = defineEffect<IReviewPullRequestEffect, void>(
   "reviewPullRequest",
+);
+
+export const commentOnPullRequestEffect = defineEffect<ICommentOnPullRequestEffect, void>(
+  "commentOnPullRequest",
+);
+
+export const editPullRequestCommentEffect = defineEffect<IEditPullRequestCommentEffect, void>(
+  "editPullRequestComment",
+);
+
+export const resolvePullRequestThreadEffect = defineEffect<IResolvePullRequestThreadEffect, void>(
+  "resolvePullRequestThread",
+);
+
+export const reactOnPullRequestEffect = defineEffect<IReactOnPullRequestEffect, void>(
+  "reactOnPullRequest",
 );

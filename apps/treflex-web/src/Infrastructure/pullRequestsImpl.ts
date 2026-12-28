@@ -19,13 +19,18 @@ import { inEnvironment } from "./commandsImpl";
 import { followLive } from "./followItems";
 import {
   actOnPullRequestEffect,
+  commentOnPullRequestEffect,
+  editPullRequestCommentEffect,
   forgetPullRequestEffect,
   type IPullRequestReference,
   pullRequestActivityEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
+  pullRequestMentionsEffect,
   pullRequestStackEffect,
   pullRequestSummaryEffect,
+  reactOnPullRequestEffect,
+  resolvePullRequestThreadEffect,
   reviewPullRequestEffect,
   updatePullRequestEffect,
 } from "./pullRequests";
@@ -111,6 +116,52 @@ export const pullRequestImplementations = [
       }).pipe(allowed),
     );
   }),
+  implementation(commentOnPullRequestEffect, async (input) => {
+    await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsComment, {
+        ...refOf(input.Reference),
+        body: input.Body,
+      }).pipe(allowed),
+    );
+  }),
+  implementation(editPullRequestCommentEffect, async (input) => {
+    await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsUpdateComment, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(resolvePullRequestThreadEffect, async (input) => {
+    await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetThreadResolution, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(reactOnPullRequestEffect, async (input) => {
+    await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetReaction, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(pullRequestMentionsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsFilterOptions, {
+        projectId: ProjectId.make(input.ProjectId),
+        ...(input.Sigil === "@" ? { kind: "authors" } : { kind: "references", sigil: input.Sigil }),
+        ...(input.Query === null ? {} : { query: input.Query }),
+      }),
+    ),
+  ),
   implementation(forgetPullRequestEffect, (input) =>
     inEnvironment(
       input.EnvironmentId,

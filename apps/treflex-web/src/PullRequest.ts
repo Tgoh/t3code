@@ -3,6 +3,7 @@ import type {
   PullRequestActivity,
   PullRequestDetail,
   PullRequestMergeMethod,
+  PullRequestReviewVerdict,
   PullRequestStack,
 } from "@t3tools/contracts";
 import {
@@ -24,6 +25,10 @@ import {
 
 import { clockNowEffect } from "./Infrastructure/preferences";
 import {
+  type IPullRequestDraft,
+  storedPullRequestDraftEffect,
+} from "./Infrastructure/pullRequestDrafts";
+import {
   forgetPullRequestEffect,
   type IPullRequestReference,
   pullRequestActivityEffect,
@@ -32,7 +37,7 @@ import {
   pullRequestStackEffect,
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
-import type { IActing } from "./pullRequestRules";
+import { type IActing, type IReacting, unsettledReactions } from "./pullRequestRules";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -92,6 +97,29 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   Stack: PullRequestStack | null;
   /** A lone merge waits for `read`, since a stack may own it. */
   StackRead: "pending" | "read" | "failed";
+  Written: IPullRequestDraft;
+  /** Which form the composer is open on. */
+  Composer: "comment" | "review" | null;
+  Verdict: PullRequestReviewVerdict;
+  /** The comment being sent, by what happens to the pull request after it. */
+  Posting: "comment" | "close" | "reopen" | null;
+  Reviewing: boolean;
+  /** Text being changed: `title`, `description`, or a comment by `commentEdit`. */
+  Edits: Record<string, IPullRequestEdit>;
+  /** The title the host is being given, shown until it answers. */
+  NewTitle: string | null;
+  /** The description the host is being given, and how many saves of it are still running. */
+  NewBody: { Text: string; Saves: number } | null;
+  /** The conversations being resolved or reopened. */
+  Resolving: Record<string, true>;
+  /** Reactions given or taken back here, by comment, until the host's list says the same. */
+  Reacting: IReacting;
+  LastReaction: number;
+}
+
+export interface IPullRequestEdit {
+  Text: string;
+  Saving: boolean;
 }
 
 export const getDefaultPullRequestPanel = (
@@ -124,6 +152,17 @@ export const getDefaultPullRequestPanel = (
   MaintainerEdits: null,
   Stack: null,
   StackRead: "pending",
+  Written: { Comment: "", Review: "" },
+  Composer: null,
+  Verdict: "comment",
+  Posting: null,
+  Reviewing: false,
+  Edits: {},
+  NewTitle: null,
+  NewBody: null,
+  Resolving: {},
+  Reacting: {},
+  LastReaction: 0,
 });
 
 // Follows pullRequestSurfaceId in apps/web/src/rightPanelStore.ts.
@@ -197,6 +236,7 @@ export const loadActivity = action(
     delete draft.ActivityError;
     draft.Activity = activity;
     draft.Approved = false;
+    draft.Reacting = unsettledReactions(draft.Reacting, activity);
     draft.ActivityReadAt = yield* clockNowEffect();
   },
   { whileRunning: "restart" },
@@ -263,6 +303,10 @@ const Changes = action(function* Changes(
 export function* followPullRequest(draft: IPullRequestPanel): ActionGenerator {
   if (!draft.Following) {
     draft.Following = true;
+    // Another thread's tab, or another window, may have written on it since.
+    draft.Written = (yield* storedPullRequestDraftEffect({
+      Key: pullRequestKey(draft.Reference),
+    })) ?? { Comment: "", Review: "" };
     yield* openResource(draft, "PullRequest/Changes", {
       type: "pullRequestChanges",
       action: Changes,
@@ -281,6 +325,7 @@ export function* unfollowPullRequest(draft: IPullRequestPanel): ActionGenerator 
   draft.Following = false;
   draft.Stale = true;
   draft.SeenHead = null;
+  draft.Composer = null;
 }
 
 named("PullRequest", { Changes });

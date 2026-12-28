@@ -212,9 +212,14 @@ export async function shownPullRequest({
     document.body.innerHTML = "";
   });
   flush();
+  const spoken = (element: HTMLElement) => {
+    const copy = element.cloneNode(true) as HTMLElement;
+    for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+    return copy.textContent?.trim();
+  };
   const control = (name: string) =>
     [...document.querySelectorAll<HTMLElement>("button, [role=tab], [role^=menuitem]")].find(
-      (held) => held.textContent?.trim() === name || held.getAttribute("aria-label") === name,
+      (held) => (held.getAttribute("aria-label") ?? spoken(held)) === name,
     );
   const press = async (name: string) => {
     const button = control(name);
