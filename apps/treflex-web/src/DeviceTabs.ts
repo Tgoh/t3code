@@ -31,12 +31,12 @@ import {
   panelFollowed,
 } from "./ThreadSession";
 
-/** What a thread is waiting on a device for, or why that failed. */
+/** The device a thread is opening, and why opening one or turning one off failed. */
 export interface IDeviceWork {
   /** The tab it started in. */
   SurfaceId: string;
-  /** The device being opened. Null while one turns off, and once either has failed. */
   Pending: DeviceSummary | null;
+  /** Beside a `Pending`, why another device didn't turn off. */
   Error: string | null;
   /** The tab has been closed since, so what opens shows no tab. */
   TabClosed?: true;
@@ -111,7 +111,8 @@ export const openDevice = action(function* openDevice(
     draft.Device = { SurfaceId: surfaceId, Pending: null, Error: failure.message };
     return;
   }
-  delete draft.Device;
+  if (draft.Device != null) draft.Device.Pending = null;
+  if (draft.Device?.Error == null) delete draft.Device;
   if (closed) return;
   openDeviceSurface(draft.Panels.Right, {
     HostId: session.hostId,
@@ -122,13 +123,20 @@ export const openDevice = action(function* openDevice(
   yield* panelChanged(draft);
 });
 
+/** Leaves a device that's still opening alone. */
+function clearError(draft: IThreadSession): void {
+  if (draft.Device == null) return;
+  if (draft.Device.Pending === null) delete draft.Device;
+  else draft.Device.Error = null;
+}
+
 /** Turns a device off, and closes its tab once it is. */
 export const powerOffDevice = action(function* powerOffDevice(
   draft: IThreadSession,
   target: Pick<IDeviceTarget, "HostId" | "DeviceId">,
 ): OpenGenerator {
   const surfaceId = deviceSurfaceId(target);
-  delete draft.Device;
+  clearError(draft);
   const [failure] = yield* attempt(
     open(
       powerOffDeviceEffect({
@@ -140,14 +148,15 @@ export const powerOffDevice = action(function* powerOffDevice(
     ),
     ServerError,
   );
-  if (failure) draft.Device = { SurfaceId: surfaceId, Pending: null, Error: failure.message };
-  else yield* handOff(closeSurfaces(draft, [surfaceId]));
+  if (!failure) yield* handOff(closeSurfaces(draft, [surfaceId]));
+  else if (draft.Device?.Pending != null) draft.Device.Error = failure.message;
+  else draft.Device = { SurfaceId: surfaceId, Pending: null, Error: failure.message };
 });
 
 export const dismissDeviceError = action(function* dismissDeviceError(
   draft: IThreadSession,
 ): ActionGenerator {
-  delete draft.Device;
+  clearError(draft);
 });
 
 /** Leaves setup unfinished: its tab goes, and the panel stays for something else to open. */

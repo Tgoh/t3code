@@ -5,7 +5,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { closeFloat } from "./Browser";
 import { groupDevices, platformSetup } from "./deviceReadiness";
 import { deviceKey, stopDevices } from "./Devices";
-import { openDevice, openDevicePicker, powerOffDevice, renameDevice } from "./DeviceTabs";
+import {
+  dismissDeviceError,
+  openDevice,
+  openDevicePicker,
+  powerOffDevice,
+  renameDevice,
+} from "./DeviceTabs";
 import { serverFailure } from "./Infrastructure/serverError";
 import { type ISurface, surfaceId } from "./RightPanel";
 import { hubState, phone, sendDevices, sessionOf } from "./testing/devices";
@@ -96,6 +102,38 @@ describe("a device", () => {
     release();
     await done(opening);
     expect([tabs(), server.session().Device]).toEqual([[], undefined]);
+  });
+
+  it("goes on opening while another is turned off, whose failure stays until it's dismissed", async () => {
+    let release = () => {};
+    const given = {
+      refuse: false,
+      hold: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    };
+    const { server, sent, tabs, done } = await picking(given);
+    const open = () => server.runtime.dispatch(openDevice, server.sessionId(), "device", PHONE);
+    const powerOff = () =>
+      server.runtime.dispatch(powerOffDevice, server.sessionId(), {
+        HostId: "local",
+        DeviceId: "phone-2",
+      });
+    const opening = open();
+    await settled();
+    await done(powerOff());
+    await done(open());
+    expect(sent.filter((one) => one === "open")).toHaveLength(1);
+    given.refuse = true;
+    await done(powerOff());
+    const failed = { Error: "server said no" };
+    expect(server.session().Device).toMatchObject({ Pending: { id: PHONE.id }, ...failed });
+    release();
+    await done(opening);
+    expect(tabs()).toEqual([TAB]);
+    expect(server.session().Device).toMatchObject({ Pending: null, ...failed });
+    await done(server.runtime.dispatch(dismissDeviceError, server.sessionId()));
+    expect(server.session().Device).toBeUndefined();
   });
 
   it("says why it couldn't open, in the list", async () => {
