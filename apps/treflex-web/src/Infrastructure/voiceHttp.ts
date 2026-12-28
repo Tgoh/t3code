@@ -2,6 +2,7 @@ import { speechModelDownloadErrorDetail } from "@t3tools/client-runtime/voice-in
 import {
   CloudSpeechError,
   EnvironmentInternalError,
+  EnvironmentRequestInvalidError,
   OpenRouterSignInError,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -14,8 +15,12 @@ const decodeCloudError = Schema.decodeUnknownOption(
   Schema.Union([CloudSpeechError, OpenRouterSignInError]),
 );
 
+const decodeInvalidError = Schema.decodeUnknownOption(EnvironmentRequestInvalidError);
+
 export function voiceFailureMessage(status: number, body: unknown): string {
   const cloud = Option.getOrUndefined(decodeCloudError(body));
+  if (Option.getOrUndefined(decodeInvalidError(body))?.reason === "speech_model_unmatched")
+    return "No file at that path matches a supported model variant that is not installed yet.";
   return (
     cloud?.message ??
     speechModelDownloadErrorDetail(Option.getOrUndefined(decodeInternalError(body))) ??

@@ -94,6 +94,16 @@ describe("voice request failures", () => {
     );
   });
 
+  it("says when no file at a path is a model it can use", () => {
+    const unmatched = {
+      _tag: "EnvironmentRequestInvalidError",
+      code: "invalid_request",
+      reason: "speech_model_unmatched",
+      traceId: "trace",
+    };
+    expect(voiceFailureMessage(400, unmatched)).toContain("No file at that path matches");
+  });
+
   it("falls back to the status when the server gives no reason", () => {
     expect(voiceFailureMessage(500, internal("  "))).toBe("Voice request failed with HTTP 500.");
     expect(voiceFailureMessage(502, null)).toBe("Voice request failed with HTTP 502.");

@@ -27,13 +27,10 @@ import {
   SelectValue,
 } from "./ui/Select";
 import { Switch } from "./ui/Switch";
-import { downloadModel, cancelDownload, selectModel } from "./VoiceModels";
+import { cancelDownload, downloadModel, megabytes, selectModel } from "./VoiceModels";
 import { setRawAudio, setVoiceDestination } from "./Dictation";
 
 const rowSelect = "w-full md:w-auto md:min-w-44";
-
-const megabytes = (bytes: number) =>
-  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 
 const modelLabel = (model: IVoiceModel) =>
   `${model.name}${model.recommended ? " (recommended)" : ""}${

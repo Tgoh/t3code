@@ -102,6 +102,7 @@ import {
   dictation,
   voiceEngineImpl,
   voiceModelCommandImpl,
+  voiceModelLinkImpl,
   voiceModelsImpl,
   voicePrewarmImpl,
   voiceStatusImpl,
@@ -412,6 +413,7 @@ runtime.registerImplementation(voiceEngineImpl);
 runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
+runtime.registerImplementation(voiceModelLinkImpl);
 for (const cloudVoiceImpl of cloudVoiceImpls) {
   runtime.registerImplementation(cloudVoiceImpl);
 }
