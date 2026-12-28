@@ -88,7 +88,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Chat and timeline.** In Find in thread: opening a message result with find on it, once Tam has decided; and drawing the rows back to a far match in batches, only if it freezes Tam's iPhone.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
-- **Guest links.** The switch in Settings → Labs is saved but does nothing yet. They bring a guest's message waiting to be let in.
+- **Guest links.** Not tried with a real link, which needs a T3 Connect tunnel: making and copying one, a guest joining, and sending or dismissing a guest's message and its files. Only the server's refusal was tried live.
 - **Settings → Tools** (`ToolsSettingsPanel.tsx`), a page this client doesn't have. The MCP gateway row in Labs points to it.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 

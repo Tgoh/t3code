@@ -1308,6 +1308,9 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   linkIssue: "Could not link the issue",
   unlinkIssue: "Could not unlink the issue",
   watchPullRequest: "Failed to change what the thread watches",
+  stopGuestShare: "Failed to stop sharing",
+  sendGuestMessage: "Failed to send the guest's message",
+  dismissGuestMessage: "Failed to dismiss the guest's message",
 };
 
 /**

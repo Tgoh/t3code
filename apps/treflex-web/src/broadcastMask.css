@@ -1,0 +1,33 @@
+/* !important in a layer beats a theme's unlayered !important, whatever its selector. */
+@layer broadcast {
+  ::highlight(broadcast),
+  [data-broadcast-highlight]::highlight(broadcast) {
+    color: transparent !important;
+    background-color: #808080 !important;
+    text-shadow: none !important;
+  }
+
+  /* The text's own shadow is painted beside the bar. An editor's elements can't be marked. */
+  [data-broadcast-highlight],
+  [contenteditable="true"],
+  [contenteditable="true"] * {
+    text-shadow: none !important;
+  }
+
+  :is(input, textarea):is([data-broadcast-mask], [data-broadcast-field]) {
+    -webkit-text-security: disc !important;
+    @supports not (-webkit-text-security: disc) {
+      color: transparent !important;
+      text-shadow: none !important;
+    }
+  }
+
+  [data-broadcast-private],
+  [data-broadcast-private] * {
+    visibility: hidden !important;
+  }
+
+  [data-broadcast-mask]:not(input, textarea) {
+    clip-path: inset(50%) !important;
+  }
+}

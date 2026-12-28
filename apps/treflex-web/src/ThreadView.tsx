@@ -38,6 +38,8 @@ import { FileLinksInChat } from "./filePlace";
 import { openFiles } from "./Files";
 import { scrollRangeIntoView } from "./findRuns";
 import { FolderCatalog } from "./FolderCatalog";
+import { GuestPendingMessages } from "./GuestPendingMessages";
+import { GuestShareIndicator } from "./GuestShareControls";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
@@ -1142,6 +1144,7 @@ const ThreadConversationBody = (
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
               <ThreadNow />
+              <GuestPendingMessages parts={() => [scroller, content, pending]} />
               <MissingWorkspaceNotice />
             </div>
             <Show when={threadThreadLoadError()}>
@@ -1410,6 +1413,7 @@ const ThreadBodyBody = () => {
               <span class="flex-none text-[12px] font-normal text-muted-foreground">syncing</span>
             </Show>
           </div>
+          <GuestShareIndicator />
           <div class="flex flex-none gap-1">
             <UsageRing />
             <ThreadMenu

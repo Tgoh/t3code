@@ -46,6 +46,7 @@ import Environment from "./Environment";
 import { saveFiles } from "./FileDrafts";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FolderCatalog } from "./FolderCatalog";
+import { GuestShareDialogHost } from "./GuestShareControls";
 import { ThreadMenu } from "./HeaderActions";
 import type { IIssuesPage } from "./IssuesPage";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
@@ -786,6 +787,7 @@ const EnvironmentViewBody = () => {
               />
             </Show>
             <EnvironmentMain state={environmentState().Local.Dictation} />
+            <GuestShareDialogHost />
             <RecentThreadSwitcher state={environmentState().Replica.Shell} />
             <CloneToasts />
             <LinkedPromptDialog />
