@@ -134,7 +134,7 @@ import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelM
 import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/pendingKeys";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
-import { issueLook } from "./Infrastructure/issuesImpl";
+import { issueImplementations, issueLook } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
@@ -283,6 +283,9 @@ for (const pullRequestImpl of pullRequestImplementations) {
   runtime.registerImplementation(pullRequestImpl);
 }
 runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
+for (const issueImpl of issueImplementations) {
+  runtime.registerImplementation(issueImpl);
+}
 runtime.registerResourceType("issueLook", issueLook);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);

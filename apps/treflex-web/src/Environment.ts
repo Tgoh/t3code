@@ -253,6 +253,7 @@ import {
 } from "./ThreadSession";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
+import { shownPane } from "./workflowPane";
 import type { IDefinitionDraft, IWorkflowsPage } from "./WorkflowsPage";
 import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 
@@ -1179,6 +1180,8 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   delete: "Failed to delete thread",
   autoSettle: "Failed to update auto-settle",
   unlinkPullRequest: "Failed to unlink pull request",
+  linkIssue: "Could not link the issue",
+  unlinkIssue: "Could not unlink the issue",
   watchPullRequest: "Failed to change what the thread watches",
 };
 
@@ -1782,7 +1785,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Workflows/Picked"(draft, picked) {
     const { View } = draft.Local;
-    if (View?.Kind !== "workflows" || (View.Pane ?? View.PullRequest) === null) return;
+    if (View?.Kind !== "workflows" || shownPane(View) === null) return;
     yield* showPane(draft, picked.RunId === null ? null : { ...picked });
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a

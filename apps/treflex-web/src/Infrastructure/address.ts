@@ -18,6 +18,8 @@ export type IAddressView =
       Pane: string | null;
       /** The key of the run's pull request shown in place of the run, when no thread is. */
       PullRequest: string | null;
+      /** The key of the run's issue shown in place of the run, when nothing above is. */
+      Issue: string | null;
       /** The files that define workflows, in place of the runs. */
       Definitions: boolean;
       /** The one of those files in the editor, which the server may not have yet. */
@@ -37,6 +39,7 @@ export const workflowsView = (
   Env: null,
   Pane: null,
   PullRequest: null,
+  Issue: null,
   Definitions: false,
   File: null,
   ...more,
@@ -107,13 +110,16 @@ const viewOf = (params: URLSearchParams): IAddressView | null => {
   if (params.has("definitions") || file !== null)
     return definitionsView({ Run: run, Env: env }, file);
   const pane = run === null ? null : shortParam(params.get("pane"));
+  const pullRequest = run === null || pane !== null ? null : shortParam(params.get("pr"));
+  const covered = run === null || pane !== null || pullRequest !== null;
   return workflowsView({
     Queue: queue,
     Run: run,
     Detail: queue && params.get("detail") === "run",
     Env: env,
     Pane: pane,
-    PullRequest: run === null || pane !== null ? null : shortParam(params.get("pr")),
+    PullRequest: pullRequest,
+    Issue: covered ? null : shortParam(params.get("issue")),
   });
 };
 
@@ -137,6 +143,7 @@ const VIEW_KEYS = [
   "env",
   "pane",
   "pr",
+  "issue",
   "definitions",
   "file",
 ];
@@ -151,6 +158,7 @@ function writeView(params: URLSearchParams, view: IAddressView) {
     if (view.Env !== null) params.set("env", view.Env);
     if (view.Pane !== null) params.set("pane", view.Pane);
     if (view.PullRequest !== null) params.set("pr", view.PullRequest);
+    if (view.Issue !== null) params.set("issue", view.Issue);
     if (view.Definitions) params.set("definitions", "");
     if (view.File !== null) params.set("file", view.File);
   }

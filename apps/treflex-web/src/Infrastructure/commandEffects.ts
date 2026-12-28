@@ -15,6 +15,7 @@ import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "t
 import type { INewWorktree } from "../draftWorkspace";
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IOlderCursor, IOlderRows } from "../olderSettled";
+import type { IIssueReference } from "./issues";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -302,6 +303,14 @@ export type IThreadCommand =
   | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)
   | ({ Kind: "unlinkPullRequest" } & IPullRequestKey)
   | ({ Kind: "watchPullRequest"; Watching: boolean } & IPullRequestKey)
+  | {
+      Kind: "linkIssue";
+      Reference: IIssueReference;
+      Url: string;
+      DisplayKey: string;
+      Title: string;
+    }
+  | { Kind: "unlinkIssue"; Reference: IIssueReference }
   /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
   | { Kind: "stopSubagent"; SubagentId: string | null }
   | { Kind: "stopWorkflow"; SubagentId: string }

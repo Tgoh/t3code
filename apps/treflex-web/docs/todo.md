@@ -73,15 +73,13 @@ For Tam to pick from: a closed folder's dot in four colours; chat file links ope
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The rest of Workflows** (`apps/web/src/components/workflows`): a run's linked issues beside it, with the L key, and "Workflow runs" in that view. It needs a view of an issue, which this client doesn't have.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Pull requests.** What remains, each piece able to go live alone:
   - The Pull requests page, its footer button and command palette entry, saved views, and the "Check out" menu. With it, asking about or fixing a pull request that's shown outside a thread, which opens a thread for it (`startHandoff` and `startAsk` in `PullRequestDetailPanel.tsx`), and opening another layer of its stack there.
   - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
   - The Code, Guide and Artifacts tabs, on the diff panel. With Code, replying to a review thread, commenting on lines in a review, and links to a file, line or commit open here too.
-- **Issues** (`apps/web/src/components/issue`). A thread's linked issues are listed and open on the tracker. What remains, in order, each piece able to go live alone:
-  - Reading one in the side panel, as the Pull request tab reads a pull request (`IssueDetailPanel.tsx`), opened from a thread's linked issues and from a workflow run's, with the L key there. The panel is where stock links and unlinks an issue, for the thread beside it or one picked from a list (`IssueThreadLinks.tsx`, `ThreadLinkPicker.tsx`).
-  - Acting on one: comment, close, reopen, react and edit.
+- **Issues** (`apps/web/src/components/issue`). The panel reads one, and links it to threads. What remains, in order, each piece able to go live alone:
+  - Acting on one (`IssueDetailPanel.tsx`): comment, close, reopen, react and edit.
   - The Issues page, with its filters, saved views and command palette entry (`IssuesPage.tsx`).
 - **Right panel surfaces.** What's left in the panel's tabs:
   - Browser tab, still to come: the floating player appearing by itself (built, waiting for Tam); a web link's right-click menu, which opens it in the tab (built, waiting for Tam); opening a thread's servers in the tab. Not tried on a real iPhone: a PDF in the tab (Safari may show only its first page), typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, a page's select menus and dialogs, and the floating player (dragging it by its dot, resizing it, and tapping the dot for its buttons).

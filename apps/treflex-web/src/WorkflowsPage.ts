@@ -38,6 +38,7 @@ import {
   workflowFilesEffect,
   workflowRunEffect,
 } from "./Infrastructure/workflows";
+import { getDefaultIssuePanel, type IIssuePanel, issueKey, showIssue } from "./Issue";
 import {
   followPullRequest,
   getDefaultPullRequestPanel,
@@ -48,6 +49,7 @@ import type { WorkflowInboxFilter, WorkflowInboxLinks, WorkflowInboxRow } from "
 import type { IInbox } from "./workflowInbox";
 import {
   type IRunPane,
+  referencedIssue,
   referencedPullRequest,
   runPaneOf,
   samePane,
@@ -131,6 +133,9 @@ export interface IWorkflowsPage extends Entity<IWorkflowsPage> {
   PullRequestKey: string | null;
   /** That pull request, or null until the picked row is known to link to it. */
   PullRequest: IPullRequestPanel | null;
+  /** The issue the address shows over the run, held as the pull request is. */
+  IssueKey: string | null;
+  Issue: IIssuePanel | null;
   /** The threads sidebar, which makes room for the page until it's asked for. */
   SidebarShown: boolean;
   /** The workflow files show in place of the runs. */
@@ -176,6 +181,8 @@ export function getDefaultWorkflowsPage(
     LostPane: null,
     PullRequestKey: view.PullRequest,
     PullRequest: null,
+    IssueKey: view.Issue,
+    Issue: null,
     SidebarShown: false,
     FilesOpen: view.Definitions,
     Files: { Due: true, Reading: false, Data: null, Error: null },
@@ -246,6 +253,7 @@ const readRun = action(function* readRun(draft: IWorkflowsPage, runId: string): 
     held.Missing = detail === null;
     held.Data = detail;
     yield* followPullRequestPane(draft);
+    yield* followIssuePane(draft);
   }
 });
 
@@ -268,6 +276,30 @@ function* followPick(draft: IWorkflowsPage): ActionGenerator {
   if (parent !== null && inbox.Nodes[parent] === undefined) wanted.add(parent);
   for (const runId of wanted) yield* handOff(readRun(draft, runId));
   yield* followPullRequestPane(draft);
+  yield* followIssuePane(draft);
+}
+
+/** Reads the issue the address shows once the picked row is known to link to it. */
+function* followIssuePane(draft: IWorkflowsPage): ActionGenerator {
+  const key = draft.IssueKey;
+  if (key === null) {
+    if (draft.Issue !== null) draft.Issue = null;
+    return;
+  }
+  if (draft.Runs === null) return;
+  const { inApp } = yield* select(workflowLinks, draft);
+  const reference = inApp.find((held) => samePane(runPaneOf(held), { Issue: key }));
+  const target = reference === undefined ? null : referencedIssue(reference);
+  if (target === null) {
+    if (draft.Issue !== null) draft.Issue = null;
+    return;
+  }
+  if (draft.Issue !== null && issueKey(draft.Issue.Reference) === issueKey(target.Reference))
+    return;
+  draft.Issue = yield* entity<IIssuePanel>(
+    getDefaultIssuePanel(draft.EnvironmentId, target.Reference, target.Url, target.DisplayKey),
+  );
+  yield* showIssue(draft.Issue);
 }
 
 /** Reads the pull request the address shows once the picked row is known to link to it. */
@@ -338,6 +370,7 @@ export const Runs = action(function* Runs(
     const shown = draft.PullRequest;
     if (shown !== null && (shown.Error !== undefined || shown.ActivityError !== undefined))
       shown.Stale = true;
+    if (draft.Issue?.Error !== undefined) yield* showIssue(draft.Issue);
   }
   yield* followPick(draft);
 });
@@ -360,6 +393,7 @@ export const openRuns = action(function* openRuns(
   draft.Files.Due = true;
   draft.Deleting = null;
   draft.PullRequest = null;
+  draft.Issue = null;
   yield* openResource(draft, "Workflows/Runs", {
     type: "workflowRuns",
     action: Runs,
@@ -371,6 +405,7 @@ export const closeRuns = action(function* closeRuns(draft: IWorkflowsPage): Acti
   yield* closeResource(draft, "Workflows/Runs");
   draft.Runs = null;
   draft.PullRequest = null;
+  draft.Issue = null;
   draft.Error = null;
   draft.Files.Data = null;
   draft.Files.Error = null;
@@ -391,6 +426,7 @@ export const showPlace = action(function* showPlace(
   }
   if (shownPane(view) !== null) draft.Reading = true;
   draft.PullRequestKey = view.PullRequest;
+  draft.IssueKey = view.Issue;
   draft.FilesOpen = view.Definitions;
   yield* handOff(readFiles(draft));
   yield* followPick(draft);
