@@ -194,6 +194,7 @@ import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastruct
 import { toastFailure } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
 import type { IAgentStop } from "./lineage";
+import { type ILinkQuestion, openPromptLink, releaseLinks } from "./linkedPrompt";
 import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
@@ -337,6 +338,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     FileDrafts: Record<string, IFileDraft>;
     /** Provider problems closed in any thread, by `providerStatusKey`, until the page reloads. */
     DismissedProviderStatuses: string[];
+    /** What the prompt link opened last asks before it goes on. */
+    LinkQuestion: ILinkQuestion | null;
   };
 }
 
@@ -402,6 +405,7 @@ export function* newEnvironment(
     ClosedTabs: yield* storedClosedTabsEffect(),
     FileDrafts: {},
     DismissedProviderStatuses: [],
+    LinkQuestion: null,
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
@@ -492,6 +496,7 @@ export const init = action(function* init(draft: IEnvironment): ActionGenerator 
   if (held.View !== null) yield* showView(draft, held.View);
   yield* syncAddress(draft, false);
   yield* openResource(draft, "Device/History", { type: "addressHistory", action: History });
+  if (held.Link !== undefined) yield* handOff(openPromptLink(draft, held.Link));
 });
 
 const followAddress = action(function* followAddress(
@@ -2033,6 +2038,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Shell/Synchronized"(draft) {
     yield* readStoredDrafts(draft);
+    yield* releaseLinks(draft);
     yield* handOff(loadShellRow(draft));
     yield* handOff(fillSettled(draft));
     for (const session of Object.values(draft.Local.ThreadSessions))
@@ -2118,6 +2124,7 @@ export const Config = action(function* Config(
     const item = message.Item;
     yield* followWorkflows(draft);
     if (item.type === "snapshot") {
+      yield* releaseLinks(draft);
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
       yield* handOff(followPanels(draft));

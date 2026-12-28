@@ -553,6 +553,14 @@ interface INewProjectEffect extends Effect {
 
 export const newProjectEffect = defineEffect<INewProjectEffect, INewProject>("newProject");
 
+interface IScratchProjectEffect extends Effect {
+  $Type: "scratchProject";
+  EnvironmentId: string;
+}
+
+/** Finds or makes the project of threads that have none, and answers its id. */
+export const scratchProjectEffect = defineEffect<IScratchProjectEffect, string>("scratchProject");
+
 interface IOpenInFileManagerEffect extends Effect {
   $Type: "openInFileManager";
   EnvironmentId: string;

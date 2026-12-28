@@ -79,13 +79,12 @@ const checkedOut = (mode: IEnvMode, term: string) =>
         Description: `The ${term} is in its own worktree, with a thread open on it.`,
       };
 
-function* checkOutInThread(
+export function* checkOutInThread(
   draft: IEnvironment,
-  panel: IPullRequestPanel,
+  { url, projectId }: { url: string; projectId: string },
   mode: IEnvMode,
   task: IPullRequestTask | null,
 ): OpenGenerator {
-  const { url, projectId } = panel.Detail!;
   const term = changeRequestTerms(url).singular;
   const session = yield* openDraft(draft, projectId);
   if (session === null || (yield* select(checkout, session)) === null) {
@@ -145,7 +144,7 @@ export const startHandoff = action(function* startHandoff(
     task === "findings" ? yield* readFindings(() => panelOf(draft, panelId), true) : task;
   const held = panelOf(draft, panelId);
   if (held?.Detail && (task === null || work !== null))
-    yield* checkOutInThread(draft, held, mode, work);
+    yield* checkOutInThread(draft, held.Detail, mode, work);
   const now = panelOf(draft, panelId);
   if (now !== undefined) now.Handoff = null;
 });
