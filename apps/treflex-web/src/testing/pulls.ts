@@ -89,6 +89,10 @@ export async function pullsApp(options: IConnectOptions = {}) {
     /** Held until the test lets the typing's delay end. */
     Delays: [] as Array<() => void>,
     Detail: (number: number): object | null => ({ ...DETAIL, number }),
+    Stack: null as object | null,
+    Acted: [] as { Number: number; Input: object }[],
+    /** Answers an action on a pull request, or throws to refuse it. */
+    act: (_number: number): object | undefined => undefined,
   };
   const app = await connect({
     ...options,
@@ -124,7 +128,15 @@ export async function pullsApp(options: IConnectOptions = {}) {
         return server.StoresViews;
       },
       pullRequestDetail: ({ Reference }) => server.Detail(Reference.Number),
+      pullRequestStack: () => server.Stack,
       pullRequestActivity: () => ACTIVITY,
+      actOnPullRequest: ({ Reference, Input }) => {
+        server.Acted.push({
+          Number: Reference.Number,
+          Input: JSON.parse(JSON.stringify(Input)),
+        });
+        return server.act(Reference.Number);
+      },
       listBranches: () => ({ Refs: [], NextCursor: null, Total: 0 }),
       ...options.commands,
     },

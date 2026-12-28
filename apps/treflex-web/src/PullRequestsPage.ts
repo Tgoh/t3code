@@ -362,14 +362,20 @@ const sendTyped = action(
   { whileRunning: "restart" },
 );
 
-/** Sets filters, order or search text; one given as undefined is cleared. */
+/** Null clears a field: a dispatch drops the ones that hold undefined. */
+export type IPullsPatch = {
+  [Field in keyof PullRequestListPreferences]?: PullRequestListPreferences[Field] | null;
+};
+
 export const setPullsPreferences = action(function* setPullsPreferences(
   draft: IPullsPage,
-  patch: Partial<PullRequestListPreferences>,
+  patch: IPullsPatch,
 ): ActionGenerator {
   const before = scopeOf(draft.Preferences);
   const typed = typedText(draft.Preferences);
-  const next = pullRequestListPreferences(plain({ ...draft.Preferences, ...patch }));
+  const next = pullRequestListPreferences(
+    plain({ ...draft.Preferences, ...patch }) as PullRequestListPreferences,
+  );
   draft.Preferences = next;
   yield* storeListPreferencesEffect({ Preferences: plain(next) });
   if (scopeOf(next) !== before) yield* ask(draft);

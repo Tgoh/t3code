@@ -2,6 +2,8 @@ import { settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { commandThreadId } from "./Environment";
+import { serverFailure } from "./Infrastructure/serverError";
+import { actOnPull, changeView, closeListed, deleteView, saveView } from "./PullRequestsActions";
 import {
   closePulls,
   loadMorePulls,
@@ -185,6 +187,107 @@ describe("the Pull requests page", () => {
     const asked = app.server.StatsAsked.length;
     await app.changed();
     expect(app.server.StatsAsked).toHaveLength(asked);
+  });
+});
+
+describe("acting on rows of the list", () => {
+  const keyOf = (app: IApp, number: number) =>
+    [...shown(app).Rows.values()].find(({ Entry }) => Entry.number === number)!.Key;
+  const refused = (message: string) => () => {
+    throw serverFailure(message);
+  };
+
+  it("takes a closed pull request off the open list, and gives one whose close failed back", async () => {
+    const app = await pullsApp();
+    await app.show();
+    await app.runtime.dispatch(actOnPull, app.pageId(), keyOf(app, 1), "close");
+    expect(numbers(app).flat()).toEqual(["others", 2]);
+    app.server.act = refused("no write access");
+    await app.runtime.dispatch(actOnPull, app.pageId(), keyOf(app, 2), "close");
+    expect(numbers(app).flat()).toEqual(["others", 2]);
+    expect(app.page().Acting).toEqual({});
+    expect(app.takeToasts()).toMatchObject([
+      { Kind: "success", Title: "Pull request closed" },
+      { Kind: "error", Title: "Could not close this pull request" },
+    ]);
+  });
+
+  it("merges the commit its host just showed, with a method the repository allows", async () => {
+    const app = await pullsApp();
+    app.server.Detail = (number) => ({
+      ...DETAIL,
+      number,
+      mergeCapabilities: { merge: false, squash: true, rebase: true },
+    });
+    await app.show();
+    await app.runtime.dispatch(actOnPull, app.pageId(), keyOf(app, 1), "merge", "rebase");
+    expect(app.server.Acted).toEqual([
+      {
+        Number: 1,
+        Input: { action: "merge", mergeMethod: "rebase", expectedHeadSha: DETAIL.headSha },
+      },
+    ]);
+    // A host can accept a merge before it's done, so the row waits for the next read.
+    expect(numbers(app).flat()).toEqual(["others", 1, 2]);
+  });
+
+  it("sends no merge for one that can't be merged, or that a stack owns", async () => {
+    const app = await pullsApp();
+    app.server.Detail = (number) => ({ ...DETAIL, number, mergeability: "conflicting" });
+    await app.show();
+    await app.runtime.dispatch(actOnPull, app.pageId(), keyOf(app, 1), "merge");
+    app.server.Detail = (number) => ({
+      ...DETAIL,
+      number,
+      capabilities: { ...DETAIL.capabilities, stacks: true, stackActions: true },
+    });
+    app.server.Stack = { number: 3, base: "main", layers: [] };
+    await app.runtime.dispatch(actOnPull, app.pageId(), keyOf(app, 1), "merge");
+    expect(app.server.Acted).toEqual([]);
+    expect(app.takeToasts().map((said) => said.Description)).toEqual([
+      "This pull request cannot be merged.",
+      "Open this pull request to merge its stack.",
+    ]);
+  });
+
+  it("closes several at once and names those that stayed open", async () => {
+    const app = await pullsApp();
+    app.server.Rows = [pullEntry(1), pullEntry(2), pullEntry(3)];
+    await app.show();
+    app.server.act = (number) => (number === 2 ? refused("locked")() : undefined);
+    await app.runtime.dispatch(closeListed, app.pageId(), [
+      keyOf(app, 1),
+      keyOf(app, 2),
+      keyOf(app, 3),
+    ]);
+    expect(app.server.Acted.map((held) => held.Number)).toEqual([1, 2, 3]);
+    expect(numbers(app).flat()).toEqual(["others", 2]);
+    expect(app.takeToasts()).toMatchObject([
+      { Title: "Closed 2 of 3 pull requests", Description: "#2: locked" },
+    ]);
+  });
+});
+
+describe("saved views", () => {
+  it("keep the filters under a name, and the old ones when the device refuses", async () => {
+    const app = await pullsApp();
+    await app.show();
+    await set(app, { review: "approved" });
+    const id = (await app.runtime.dispatch(saveView, app.pageId(), " Approved "))!;
+    expect(app.server.Views).toEqual([
+      {
+        Id: id,
+        Name: "Approved",
+        Preferences: { involvement: "all", state: "open", review: "approved" },
+      },
+    ]);
+    await set(app, { review: null, state: "merged" });
+    await app.runtime.dispatch(changeView, app.pageId(), id, null);
+    expect(app.server.Views[0]!.Preferences).toEqual({ involvement: "all", state: "merged" });
+    app.server.StoresViews = false;
+    expect(await app.runtime.dispatch(deleteView, app.pageId(), id)).toBe(false);
+    expect(app.page().Views).toHaveLength(1);
+    expect(app.takeToasts()).toMatchObject([{ Title: "Could not save PR views" }]);
   });
 });
 

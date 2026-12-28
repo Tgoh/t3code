@@ -10,10 +10,10 @@ import {
 } from "@t3tools/client-runtime/pull-request-query";
 import { isStalePullRequestReply } from "@t3tools/client-runtime/pull-request-reply";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestDiffStat,
   PullRequestListResult,
+  PullRequestSummary,
 } from "@t3tools/contracts";
 import { inFlight, type SelectorGenerator } from "treflex";
 
@@ -48,6 +48,7 @@ import {
   pullRequestHostActions,
   type PullRequestLabelFacet,
   type PullRequestListOverride,
+  pullRequestOverrideAfterAction,
   rankPullRequestMatches,
   readPullRequestDiffStat,
   scorePullRequestMatch,
@@ -130,6 +131,15 @@ export const unsettled = (
       now,
     ),
   );
+
+/** What a row shows after an action on it, or null for one that leaves its state alone. */
+export const overrideAfter = (
+  entry: EnvironmentPullRequestEntry,
+  acting: PullRequestAction,
+  now: Date,
+  reply: PullRequestSummary | undefined,
+): PullRequestListOverride | null =>
+  pullRequestOverrideAfterAction(entry, acting, now, now.getTime(), reply);
 
 export const sizesOf = (
   environmentId: string,
@@ -353,5 +363,3 @@ export function pullsFacets(page: IPullsPage): {
     page.Preferences.state,
   );
 }
-
-export const asEnvironmentId = (id: string) => id as EnvironmentId;
