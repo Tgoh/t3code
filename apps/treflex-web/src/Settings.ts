@@ -81,6 +81,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { setPreferences } from "./Preferences";
 import { followPanels } from "./ProactivePanels";
 import { leavePulls, openPulls, restoredPulls, selectedPull } from "./PullRequestsPage";
 import {
@@ -476,8 +477,9 @@ export const chooseNotificationMode = action(
 // for the events a session subscribed with `SERVER_CONFIG_OPT_INS` receives.
 export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEvent): void {
   if (event.type === "snapshot") {
-    // Wire snapshots never carry the hubs or the pressure; the held ones stay until their next event.
+    // Wire snapshots never carry these three; the held ones stay until their next event.
     const sources = draft.Replica.Config?.usageLimitSources;
+    const themes = draft.Replica.Config?.environmentThemes;
     const held = draft.Replica.Config?.hostPressure;
     // A server without the event would never clear carried pressure.
     const pressure =
@@ -487,6 +489,7 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
     const config = {
       ...event.config,
       ...(sources === undefined ? {} : { usageLimitSources: sources }),
+      ...(themes === undefined ? {} : { environmentThemes: themes }),
       ...(pressure === undefined ? {} : { hostPressure: pressure }),
     };
     if (draft.Replica.Config === null) draft.Replica.Config = config;
@@ -508,6 +511,9 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
     case "settingsUpdated":
       reconcile(config.settings, event.payload.settings);
       syncProviders(draft);
+      return;
+    case "environmentThemesUpdated":
+      config.environmentThemes = event.payload.themes;
       return;
     case "hostPressureUpdated":
       if (worstHostPressureLevel(event.payload) === "none") delete config.hostPressure;
@@ -933,6 +939,7 @@ export const writeSetting = action(function* writeSetting(
   write: ISettingWrite,
 ): OpenGenerator {
   if (write.Store === "client") yield* setClientSettings(draft, write.Patch);
+  else if (write.Store === "device") yield* setPreferences(draft, write.Patch);
   else yield* updateServerSettings(draft, write.Patch);
 });
 

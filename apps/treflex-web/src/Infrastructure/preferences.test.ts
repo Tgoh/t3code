@@ -33,6 +33,7 @@ describe("this device's preferences", () => {
       "t3code:voice-cleanup-grant:v1": '"grant-1"',
       "reflex-web:dictation-shortcut": '"hold"',
       "t3code:typography-advanced": "true",
+      "reflex-web:panel-animation-duration": "0",
       "t3code.renderMarkdown": "true",
       "t3code.renderMarkdownInDialog": "false",
       "t3code.renderTable": "false",
@@ -70,6 +71,7 @@ describe("this device's preferences", () => {
       CleanupGrant: "grant-1",
       DictationShortcut: "hold",
       SeparateFonts: true,
+      PanelAnimation: 0,
       RenderMarkdown: true,
       RenderMarkdownInDialog: false,
       RenderTable: false,
@@ -96,6 +98,7 @@ describe("this device's preferences", () => {
       "reflex-web:closed-folders": "not json",
       "t3code:theme-appearance-mode": "sepia",
       chat_thread_sidebar_width: '"wide"',
+      "reflex-web:panel-animation-duration": "5000",
     });
     expect(readPreferences()).toEqual({
       GroupByProject: true,
@@ -117,6 +120,7 @@ describe("this device's preferences", () => {
       CleanupGrant: null,
       DictationShortcut: null,
       SeparateFonts: null,
+      PanelAnimation: null,
       RenderMarkdown: false,
       RenderMarkdownInDialog: true,
       RenderTable: true,

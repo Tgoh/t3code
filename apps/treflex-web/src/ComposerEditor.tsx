@@ -108,7 +108,8 @@ import {
   labelThreadLinks,
   modelKey,
 } from "./chipDocument";
-import { codeTokens, type Scheme } from "./codeHighlight";
+import { codeTokens } from "./codeHighlight";
+import type { ICodeTheme } from "./codeThemes";
 import {
   CodeLanguagePicker,
   COMPOSER_CODE_BLOCK,
@@ -147,6 +148,7 @@ interface IComposerEditorProps {
   ref: (handle: IComposerEditorHandle) => void;
   /** Formats Markdown as it is typed. The text stays Markdown. */
   markdown: boolean;
+  codeTheme: ICodeTheme;
   /**
    * Whose undo history this is; null for text kept only while it is shown, such as an answer, which
    * shows no chips.
@@ -289,9 +291,6 @@ const leavesTextAsTyped = ({ spec }: Plugin) =>
   !("isInputRules" in spec) &&
   (spec.appendTransaction === undefined || spec.key === composerImeSelectAllKey);
 
-const documentScheme = (): Scheme =>
-  document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-
 function copySelection(
   view: EditorView,
   event: ClipboardEvent,
@@ -344,6 +343,7 @@ function EditorSurface(
 ) {
   // An editor's schema can't change, so changing the setting makes another one.
   const markdown = untrack(() => props.markdown);
+  let recolor: (() => void) | undefined;
   const historyMode = markdown ? "rich" : "plain";
   let editor!: Editor;
   let everyPlugin: readonly Plugin[] = [];
@@ -651,8 +651,14 @@ function EditorSurface(
               codeBlock: codeBlockView,
               taskItem: taskItemView,
               codeBlockHighlight: composerCodeBlockHighlight({
-                resolveTheme: documentScheme,
+                resolveTheme: () => untrack(() => props.codeTheme),
                 tokenize: codeTokens,
+                subscribeToTheme: (onChange) => {
+                  recolor = onChange;
+                  return () => {
+                    recolor = undefined;
+                  };
+                },
               }),
             })
           : []),
@@ -813,6 +819,11 @@ function EditorSurface(
       // Also makes the view read `attributes` again.
       editor.setEditable(!next.disabled, false);
     },
+  );
+  createEffect(
+    () => props.codeTheme,
+    () => recolor?.(),
+    { defer: true },
   );
 
   return (

@@ -1009,6 +1009,7 @@ const ThreadConversationBody = (
       <div
         class={[CHAT_STAGE, props.stageClass]}
         data-checklist={checklist() === null ? undefined : ""}
+        data-workspace-area="conversation"
         ref={stage}
         style={{ "--checklist-rows": statusRows(), ...props.stageStyle }}
       >
@@ -1025,7 +1026,7 @@ const ThreadConversationBody = (
         </Show>
         {props.children}
         <div
-          class="flex min-h-0 flex-1 flex-col-reverse [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] overflow-x-hidden overflow-y-auto px-[calc(var(--gutter)-var(--app-scrollbar-width))] [mask-image:linear-gradient(to_bottom,transparent_0,black_1.5rem)] focus-visible:outline-none"
+          class="messages-timeline-scroll flex min-h-0 flex-1 flex-col-reverse [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] overflow-x-hidden overflow-y-auto px-[calc(var(--gutter)-var(--app-scrollbar-width))] [mask-image:linear-gradient(to_bottom,transparent_0,black_1.5rem)] focus-visible:outline-none"
           ref={scroller}
           data-timeline
           data-tip-scroll-dismiss

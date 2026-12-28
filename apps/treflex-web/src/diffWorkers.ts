@@ -1,12 +1,11 @@
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 
-import { THEME_NAMES } from "./codeHighlighter";
+import { codeThemeName } from "./codeHighlighter";
+import type { ICodeTheme } from "./codeThemes";
 
 // Follows apps/web/src/components/DiffWorkerPoolProvider.tsx: one pool for every open diff view,
 // ended 30 seconds after the last one closes.
-
-type IScheme = keyof typeof THEME_NAMES;
 
 const IDLE_TTL_MS = 30_000;
 
@@ -19,11 +18,11 @@ let shared:
   | { pool: WorkerPoolManager; consumers: number; idle: ReturnType<typeof setTimeout> | undefined }
   | undefined;
 
-function createPool(scheme: IScheme): WorkerPoolManager {
+function createPool(scheme: ICodeTheme): WorkerPoolManager {
   return new WorkerPoolManager(
     { workerFactory: () => new DiffsWorker(), poolSize: poolSize(), totalASTLRUCacheSize: 240 },
     {
-      theme: THEME_NAMES[scheme],
+      theme: codeThemeName(scheme),
       preferredHighlighter: "highlights",
       tokenizeMaxLineLength: 1_000,
       useTokenTransformer: true,
@@ -32,7 +31,7 @@ function createPool(scheme: IScheme): WorkerPoolManager {
 }
 
 /** Takes the shared pool, made in `scheme`; `release` lets it go. */
-export function acquireDiffWorkers(scheme: IScheme): {
+export function acquireDiffWorkers(scheme: ICodeTheme): {
   pool: WorkerPoolManager;
   release: () => void;
 } {
@@ -56,9 +55,9 @@ export function acquireDiffWorkers(scheme: IScheme): {
   };
 }
 
-/** Moves the pool to the scheme the page now shows. */
-export async function followScheme(pool: WorkerPoolManager, scheme: IScheme): Promise<void> {
+/** Moves the pool to the colors the page now shows. */
+export async function followScheme(pool: WorkerPoolManager, scheme: ICodeTheme): Promise<void> {
   const current = pool.getDiffRenderOptions();
-  if (current.theme === THEME_NAMES[scheme]) return;
-  await pool.setRenderOptions({ ...current, theme: THEME_NAMES[scheme] });
+  if (current.theme === codeThemeName(scheme)) return;
+  await pool.setRenderOptions({ ...current, theme: codeThemeName(scheme) });
 }

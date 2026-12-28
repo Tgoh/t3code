@@ -9,7 +9,7 @@ import FileCodeView, { type IFileNotes } from "./FileCodeView";
 import { isSelectAllKey, revisionedUrl } from "./filePreview";
 import type { ILineRange } from "./fileSelection";
 import { useMediaUrl } from "./Markdown";
-import { colorScheme } from "./Preferences";
+import { codeTheme } from "./Preferences";
 import { rowConnection } from "./Shell";
 import { Spinner } from "./ui/Spinner";
 
@@ -103,13 +103,13 @@ export function SourceView(props: {
   markers?: Marker[] | undefined;
 }) {
   const environment = useProvider(Environment);
-  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentCodeTheme = useSelect(codeTheme, environment);
   return (
     <FileCodeView
       name={props.name}
       text={props.text}
       wrap={props.wrap}
-      scheme={environmentColorScheme()}
+      scheme={environmentCodeTheme()}
       positionKey={props.positionKey}
       revealLine={props.revealLine}
       revealId={props.revealId}

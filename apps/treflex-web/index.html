@@ -4,20 +4,25 @@
     <meta charset="utf-8" />
     <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
-    <!-- Paints the stored scheme before the app loads. colorScheme.test.ts keeps it in step with colorScheme.ts and preferences.ts. -->
+    <!-- Paints the stored scheme and theme before the app loads. colorScheme.test.ts keeps it in step with colorScheme.ts, preferences.ts and themeStorage.ts. -->
     <script>
       (() => {
+        const root = document.documentElement;
         let mode = null;
+        let themes = null;
         try {
           mode = localStorage.getItem("t3code:theme-appearance-mode");
+          themes = JSON.parse(localStorage.getItem("treflex-web:boot-theme"));
         } catch {}
         const dark =
           mode === "dark" ||
           (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.dataset.theme = dark ? "dark" : "light";
-        if (mode === "light" || mode === "dark")
+        const theme = themes?.[dark ? "dark" : "light"];
+        root.dataset.theme = theme?.Scheme ?? (dark ? "dark" : "light");
+        if (theme) root.style.backgroundColor = theme.Color;
+        if (theme || mode === "light" || mode === "dark")
           for (const meta of document.querySelectorAll('meta[name="theme-color"]'))
-            meta.content = dark ? "#000000" : "#fcfcfc";
+            meta.content = theme?.Color ?? (dark ? "#000000" : "#fcfcfc");
       })();
     </script>
     <style>

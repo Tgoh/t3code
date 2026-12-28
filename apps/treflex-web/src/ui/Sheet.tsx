@@ -1,5 +1,5 @@
 const BACKDROP =
-  "inset-0 z-(--z-sheet) bg-background/60 backdrop-blur-xs transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0";
+  "inset-0 z-(--z-sheet) bg-background/60 backdrop-blur-xs transition-all duration-(--panel-animation-duration) motion-reduce:transition-none data-ending-style:opacity-0 data-starting-style:opacity-0";
 
 /**
  * The sheet backdrop. `contained` keeps it inside the nearest positioned ancestor instead of the
@@ -23,7 +23,7 @@ export function SheetBackdrop(props: {
 }
 
 const POPUP =
-  "flex max-h-full min-h-0 flex-col not-dark:bg-clip-padding shadow-lg/5 transition-[opacity,translate] duration-200 ease-in-out will-change-transform before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]";
+  "flex max-h-full min-h-0 flex-col not-dark:bg-clip-padding shadow-lg/5 transition-[opacity,translate] duration-(--panel-animation-duration) ease-in-out will-change-transform motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]";
 
 // Stands in for tailwind-merge: a side or surface replaces these by name, since two utilities for
 // one property resolve by Tailwind's order, not the class order.

@@ -1,14 +1,15 @@
 import { createEffect, createSignal, Show, untrack } from "solid-js";
 
-import { type Scheme, streamedHighlight } from "./codeHighlight";
+import { streamedHighlight } from "./codeHighlight";
 import type { IStreamedHighlight } from "./codeHighlighter";
+import type { ICodeTheme } from "./codeThemes";
 import { cleanupRef } from "./ui/cleanupRef";
 
 /**
  * Code highlighted as it's written. Mount it anew for another language or colour scheme. A finished
  * line's elements stay, so a selection in it lasts.
  */
-export function StreamedCode(props: { text: string; language: string; scheme: Scheme }) {
+export function StreamedCode(props: { text: string; language: string; scheme: ICodeTheme }) {
   const [streamed, setStreamed] = createSignal<IStreamedHighlight | null>(null);
   const attach = cleanupRef((element: HTMLDivElement) => {
     let gone = false;

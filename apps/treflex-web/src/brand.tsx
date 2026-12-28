@@ -67,25 +67,27 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 function Monogram(props: { text: string; color: ProjectIconColor }) {
   return (
-    <svg
-      class="size-full overflow-hidden rounded-[25%] bg-[color-mix(in_srgb,currentcolor_14%,transparent)] font-mono"
-      viewBox="0 0 16 16"
-      style={{ color: ICON_COLORS[props.color] }}
-    >
-      <text
-        x="8"
-        y="10.8"
-        text-anchor="middle"
-        fill="currentColor"
-        font-size="8.25"
-        font-weight="700"
-        textLength={Array.from(graphemes.segment(props.text)).length === 1 ? 6 : 12}
-        lengthAdjust="spacingAndGlyphs"
-        text-rendering="geometricPrecision"
+    <span class="contents" data-slot="project-monogram">
+      <svg
+        class="size-full overflow-hidden rounded-[25%] bg-[color-mix(in_srgb,currentcolor_14%,transparent)] font-mono"
+        viewBox="0 0 16 16"
+        style={{ color: ICON_COLORS[props.color] }}
       >
-        {props.text}
-      </text>
-    </svg>
+        <text
+          x="8"
+          y="10.8"
+          text-anchor="middle"
+          fill="currentColor"
+          font-size="8.25"
+          font-weight="700"
+          textLength={Array.from(graphemes.segment(props.text)).length === 1 ? 6 : 12}
+          lengthAdjust="spacingAndGlyphs"
+          text-rendering="geometricPrecision"
+        >
+          {props.text}
+        </text>
+      </svg>
+    </span>
   );
 }
 

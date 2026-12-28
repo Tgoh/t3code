@@ -12,6 +12,7 @@ import {
   type PullRequestMergeMethod,
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
+import { PanelAnimationDurationMs } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
@@ -44,6 +45,8 @@ export interface IPreferences {
   AppearanceMode: IAppearanceMode;
   /** The prompt, code and terminal have a font each rather than one between them; null until asked. */
   SeparateFonts: boolean | null;
+  /** How long a panel slides for in milliseconds, or null for the default; 0 is no slide. */
+  PanelAnimation: number | null;
   Usage: { Metric: string; Days: number };
   /** Where dictated audio goes: this client's server, a cloud service, nowhere, or not yet chosen. */
   VoiceDestination: IVoiceDestination;
@@ -162,6 +165,7 @@ const KEYS = {
   CleanupGrant: "t3code:voice-cleanup-grant:v1",
   DictationShortcut: "reflex-web:dictation-shortcut",
   SeparateFonts: "t3code:typography-advanced",
+  PanelAnimation: "reflex-web:panel-animation-duration",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
@@ -254,6 +258,8 @@ const shortcutMode = (held: unknown): VoiceShortcutMode | null =>
 
 const answered = (held: unknown): boolean | null => (typeof held === "boolean" ? held : null);
 
+const isPanelAnimation = Schema.is(PanelAnimationDurationMs);
+
 const diffScope = (held: unknown): IDiffDefaultScope =>
   held === "unstaged" || held === "latest-turn" ? held : "branch";
 
@@ -269,6 +275,7 @@ const dismissals = (held: unknown): HostPressureDismissal[] =>
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
   const comments = flags(readJson(PULL_REQUEST_COMMENTS_KEY));
+  const panelAnimation = readJson(KEYS.PanelAnimation);
   return {
     GroupByProject: readJson(KEYS.GroupByProject) !== false,
     ClosedFolders: ids(readJson(KEYS.ClosedFolders)),
@@ -293,6 +300,7 @@ export function readPreferences(): IPreferences {
     CleanupGrant: grant(readJson(KEYS.CleanupGrant)),
     DictationShortcut: shortcutMode(readJson(KEYS.DictationShortcut)),
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
+    PanelAnimation: isPanelAnimation(panelAnimation) ? panelAnimation : null,
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,

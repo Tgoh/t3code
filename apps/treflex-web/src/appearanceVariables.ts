@@ -50,6 +50,7 @@ export function terminalFont(
 export function appearanceVariables(
   chosen: boolean | null,
   settings: IAppearanceSettings,
+  panelAnimation: number | null,
 ): Record<string, string | null> {
   const { appearanceContrast: contrast, glassOpacity: glass } = settings;
   const boost = Math.max(contrast - 100, 0);
@@ -73,6 +74,7 @@ export function appearanceVariables(
       : null,
     "--font-size-code": size(settings.fontSizeCode, DEFAULT_CLIENT_SETTINGS.fontSizeCode),
     "--diffs-font-size": size(settings.fontSizeCode, DEFAULT_CLIENT_SETTINGS.fontSizeCode),
+    "--panel-animation-duration": panelAnimation === null ? null : `${panelAnimation}ms`,
   };
 }
 

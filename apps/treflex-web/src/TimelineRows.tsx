@@ -1035,6 +1035,7 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
         >
           <Show when={hasWords() || others().length > 0} fallback={players(true)}>
             <div
+              data-user-message-bubble
               class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
               data-grouped={others().length > 0 ? "" : undefined}
             >
@@ -1051,6 +1052,8 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
       data-user-message={props.id}
+      data-timeline-row-kind="message"
+      data-message-role="user"
       data-find-row={props.id}
       onCopy={(event) => copyWithRecords(event, records(), source())}
     >
@@ -1086,7 +1089,10 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
         when={fold()}
         fallback={
           <Show when={guest() !== undefined} fallback={content(false)}>
-            <div class={`${BUBBLE_SHAPE} flex flex-col gap-2 bg-guest-surface p-3`}>
+            <div
+              class={`${BUBBLE_SHAPE} flex flex-col gap-2 bg-guest-surface p-3`}
+              data-user-message-bubble
+            >
               {content(true)}
             </div>
           </Show>
@@ -1096,6 +1102,7 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
           <div
             class={`${BUBBLE} data-expanded:w-[80%]`}
             data-expanded={expanded() ? "" : undefined}
+            data-user-message-bubble
           >
             <FoldHeader
               fold={held()}
@@ -1362,6 +1369,8 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
       class={`${MESSAGE_TONES[view()?.Tone ?? ""] ?? "min-w-0"} data-inherited:opacity-70`}
       data-inherited={inherited() ? "" : undefined}
       data-reply={view()?.Tone === "assistant" ? props.id : undefined}
+      data-timeline-row-kind={view()?.Tone === "plan" ? "proposed-plan" : "message"}
+      data-message-role={view()?.Tone === "assistant" ? "assistant" : undefined}
       data-find-row={
         item()?.type === "assistant_message" || item()?.type === "proposed_plan"
           ? props.id
@@ -1543,6 +1552,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
     <article
       class="group/row relative min-w-0 rounded-md px-0.5 py-0.5 data-grouped:min-h-7 data-grouped:shrink-0 data-grouped:py-0 data-inherited:opacity-70"
       data-grouped={props.grouped ? "" : undefined}
+      data-timeline-row-kind="work"
       data-tone={tone()}
       data-inherited={inherited() ? "" : undefined}
       data-action={diffTurn() !== null ? "" : undefined}
@@ -1654,6 +1664,7 @@ function CompactionDivider(props: { label: string; failure?: string | null; fail
   return (
     <div
       role="separator"
+      data-timeline-row-kind="context-compaction"
       aria-label={props.failure ? `${props.label}: ${props.failure}` : props.label}
       class="group/divider flex w-full items-center gap-3 py-1 text-xs text-muted-foreground data-failed:text-destructive"
       data-failed={props.failed ? "" : undefined}

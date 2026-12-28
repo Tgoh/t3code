@@ -9,7 +9,8 @@ import {
 import { type JSX, Portal } from "@solidjs/web";
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 
-import { THEME_NAMES } from "./codeHighlighter";
+import { codeThemeName } from "./codeHighlighter";
+import { codeScheme, type ICodeTheme } from "./codeThemes";
 import { DIFF_VIEW_UNSAFE_CSS } from "./diffRendering";
 import type { IDiffMark } from "./DiffViewer";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
@@ -22,7 +23,7 @@ const EXCERPT_CSS = `[data-code]::-webkit-scrollbar-thumb { background-color: va
 /** One file's diff as tall as its lines, with things drawn below them. */
 export function GuideDiff<M extends IDiffMark>(props: {
   file: FileDiffMetadata;
-  scheme: keyof typeof THEME_NAMES;
+  scheme: ICodeTheme;
   marks: DiffLineAnnotation<M>[];
   mark: (mark: () => M) => JSX.Element;
   /** The lines being written about. */
@@ -48,8 +49,8 @@ export function GuideDiff<M extends IDiffMark>(props: {
     diffStyle: "unified",
     lineDiffType: "none",
     overflow: "scroll",
-    theme: THEME_NAMES[props.scheme],
-    themeType: props.scheme,
+    theme: codeThemeName(props.scheme),
+    themeType: codeScheme(props.scheme),
     preferredHighlighter: "highlights",
     unsafeCSS: header === null ? DIFF_VIEW_UNSAFE_CSS : `${DIFF_VIEW_UNSAFE_CSS}\n${EXCERPT_CSS}`,
     controlledSelection: true,

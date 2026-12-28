@@ -25,6 +25,7 @@ describe("server config opt-ins", () => {
       sparseSettings: true,
       usageLimitSources: true,
       hostPressure: true,
+      environmentThemes: true,
       providerStatusDeltas: true,
       modelCapabilityProfiles: true,
     });

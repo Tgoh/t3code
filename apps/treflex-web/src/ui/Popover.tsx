@@ -1,6 +1,7 @@
 import { type JSX, Portal } from "@solidjs/web";
 import { createSignal, omit, Show, untrack } from "solid-js";
 
+import type { ICloseReason } from "../overlays";
 import {
   createPopup,
   inFloating,
@@ -91,12 +92,13 @@ function popoverClasses(options: {
  * outside, or focus leaving it. Render it in a `Presence` so it plays its exit.
  */
 export function PopoverPopup(
-  props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children" | "role"> & {
+  props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children" | "role" | "onClose"> & {
     anchor: IAnchor;
     /** The element that opened it, when that isn't an element `anchor`. */
     trigger?: HTMLElement;
     label?: string;
-    onClose: () => void;
+    /** The reason is left out when the focus moved away. */
+    onClose: (reason?: ICloseReason) => void;
     padding?: IPadding;
     variant?: "default" | "panel";
     width?: IWidth;
@@ -150,7 +152,7 @@ export function PopoverPopup(
       collisionPadding: variant() === "panel" ? 0 : undefined,
       collisionAvoidance: props.collisionAvoidance,
     }),
-    onClose: () => props.onClose(),
+    onClose: (reason) => props.onClose(reason),
     trigger,
     initialFocus: () => {
       const element = popupElement();
