@@ -132,6 +132,7 @@ export const storedPreferences: IPreferences = {
   DetailsOpen: true,
   CompactionDismissed: [],
   AppearanceMode: "system",
+  SeparateFonts: null,
   Usage: { Metric: "limits", Days: 30 },
   VoiceDestination: "server",
   RawAudio: null,

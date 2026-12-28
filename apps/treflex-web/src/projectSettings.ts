@@ -37,7 +37,11 @@ export const GROUPING_LABELS: Record<IGroupingMode, string> = {
   separate: "Keep separate",
 };
 
-function resolved(config: IWireServerConfig, project: IWireProject) {
+function resolved(
+  config: IWireServerConfig,
+  project: IWireProject,
+  fileMode: ThreadEnvMode | null = null,
+) {
   // The server leaves an unset mode out, where the resolver expects null.
   const settings = {
     ...config.settings,
@@ -47,7 +51,7 @@ function resolved(config: IWireServerConfig, project: IWireProject) {
     settings,
     project.id as ProjectId,
     project as LegacyProjectSettingsFields,
-    null,
+    fileMode === null ? null : { defaultThreadEnvMode: fileMode },
   );
 }
 
@@ -59,8 +63,12 @@ export function projectModelChoice(config: IWireServerConfig, project: IWireProj
   return defaultModelChoice({ ...config, settings }, project.id);
 }
 
-export const projectWorkspace = (config: IWireServerConfig, project: IWireProject): ThreadEnvMode =>
-  resolved(config, project).settings.defaultThreadEnvMode;
+/** Where the project's new threads start; `fileMode` is what its `t3.json` says. */
+export const projectWorkspace = (
+  config: IWireServerConfig,
+  project: IWireProject,
+  fileMode: ThreadEnvMode | null,
+): ThreadEnvMode => resolved(config, project, fileMode).settings.defaultThreadEnvMode;
 
 /** Saves the project's own value, or with undefined goes back to the environment's. */
 export function projectOverridePatch<K extends keyof IProjectOverrides>(

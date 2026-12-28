@@ -214,6 +214,25 @@ describe("a picked project's settings", () => {
     ]);
   });
 
+  it.each([
+    [undefined, "New worktree"],
+    ["local", "Current checkout"],
+  ])("starts threads where t3.json says, with %s set for every project", async (set, shown) => {
+    const page = await opened({
+      settings: { defaultThreadEnvMode: set },
+      commands: {
+        readProjectFile: () => ({
+          Kind: "text",
+          Contents: '{ "defaultThreadEnvMode": "worktree" }',
+          ByteLength: 1,
+          Truncated: false,
+        }),
+      },
+    });
+    await page.choose("One");
+    expect(page.labelled("Workspace")!.textContent).toContain(shown);
+  });
+
   it("says when the project's t3.json doesn't parse", async () => {
     const page = await opened({
       commands: {

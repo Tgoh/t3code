@@ -206,7 +206,7 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   const fontFamily = () =>
     fontStack(
       font.Family,
-      getComputedStyle(document.documentElement).getPropertyValue("--font-mono"),
+      getComputedStyle(document.documentElement).getPropertyValue("--font-mono-default"),
     );
   const terminal = new Terminal({
     // The search addon's match highlights are decorations, which xterm still calls proposed.
