@@ -101,7 +101,7 @@ import {
   voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
-import { deviceImplementations, deviceState } from "./Infrastructure/devicesImpl";
+import { deviceHub, deviceImplementations, deviceState } from "./Infrastructure/devicesImpl";
 import {
   diagnosticsImplementations,
   processDiagnostics,
@@ -348,6 +348,7 @@ for (const deviceImpl of deviceImplementations) {
   runtime.registerImplementation(deviceImpl);
 }
 runtime.registerResourceType("deviceState", deviceState);
+runtime.registerResourceType("deviceHub", deviceHub);
 for (const workflowImpl of workflowImplementations) {
   runtime.registerImplementation(workflowImpl);
 }

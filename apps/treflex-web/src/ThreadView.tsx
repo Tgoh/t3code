@@ -31,6 +31,7 @@ import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useTypingGuard } from "./composerTypingGuard";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
+import { openDevicePicker } from "./DeviceTabs";
 import Environment from "./Environment";
 import { FileDialogHost } from "./FileDialog";
 import { FileLinksInChat } from "./filePlace";
@@ -1131,6 +1132,8 @@ const ThreadBodyBody = () => {
         void dispatch(openPullRequest, session, { ...held.Reference }, held.Url, false);
     } else if (kind === "pullRequests") {
       void dispatch(openPullRequests, session);
+    } else if (kind === "device") {
+      void dispatch(openDevicePicker, session);
     } else if (kind === "subagents") {
       void dispatch(openSubagents, session);
     } else if (kind === "sideChat") {

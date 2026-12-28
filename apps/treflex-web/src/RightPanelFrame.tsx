@@ -27,6 +27,7 @@ const AttachmentPreview = lazy(async () => ({
   default: (await import("./FilePreviewPanel")).AttachmentPreview,
 }));
 const BrowserPanel = lazy(() => import("./BrowserPanel"));
+const DevicePanel = lazy(() => import("./DevicePanel"));
 const DiffPanel = lazy(() => import("./DiffPanel"));
 
 export const RIGHT_PANEL_COLUMN =
@@ -75,7 +76,7 @@ export function PanelRow(props: { layout: IPanelLayout; children: JSX.Element })
 }
 
 /**
- * The right panel with its tabs, launcher, files, diff, terminals and browser. `children` shows
+ * The right panel with its tabs, launcher, files, diff, terminals, browser and devices. `children` shows
  * every other kind of tab.
  */
 export function RightPanelFrame(props: {
@@ -107,6 +108,10 @@ export function RightPanelFrame(props: {
   const browserTab = () => {
     const surface: ISurface | null = shown();
     return surface?.Kind === "browser" ? surface.TabId : null;
+  };
+  const device = () => {
+    const surface: ISurface | null = shown();
+    return surface?.Kind === "device" ? surface : null;
   };
   const [dragWidth, setDragWidth] = createSignal<number | null>(null);
   const sharesWidth = () => environmentState().Local.ClientSettings?.sharedPanelWidth ?? false;
@@ -176,6 +181,23 @@ export function RightPanelFrame(props: {
               >
                 <Loading>
                   <BrowserPanel tabId={tabId} />
+                </Loading>
+              </Errored>
+            )}
+          </Match>
+          <Match when={device()}>
+            {(surface) => (
+              <Errored
+                fallback={(error) => (
+                  <PageFailed
+                    name="The device panel"
+                    error={error()}
+                    onClose={() => void dispatch(hideRightPanel, session)}
+                  />
+                )}
+              >
+                <Loading>
+                  <DevicePanel surface={surface()} />
                 </Loading>
               </Errored>
             )}

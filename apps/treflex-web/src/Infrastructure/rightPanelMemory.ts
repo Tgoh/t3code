@@ -5,6 +5,7 @@ import type { IDiffPanel } from "../Diff";
 import type { IFilePanel } from "../FilePanel";
 import type { IIssuePanel } from "../Issue";
 import type { IPullRequestPanel } from "../PullRequest";
+import type { IDeviceTarget } from "../RightPanel";
 import type { ITerminalLayout } from "../terminalLayout";
 import type { ITerminalLaunch } from "./terminalMemory";
 
@@ -38,7 +39,8 @@ export type IRememberedSurface =
     }
   | { Kind: "subagents" }
   | { Kind: "thread"; ThreadId: string }
-  | { Kind: "browser"; TabId: string };
+  | { Kind: "browser"; TabId: string }
+  | { Kind: "device"; Target: IDeviceTarget | null; Title: string | null };
 
 /**
  * A tab that can come back once closed. A terminal's can't, since closing it ends its shells, and a

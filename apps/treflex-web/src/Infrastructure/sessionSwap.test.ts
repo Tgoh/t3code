@@ -10,6 +10,7 @@ import {
 import { browserSessions } from "./browserSessions";
 import { reportActivityImpl } from "./clientActivityImpl";
 import { commandOutput } from "./commandOutput";
+import { deviceHub } from "./devicesImpl";
 import { localServers } from "./localServers";
 import { projectClones } from "./projectClones";
 import { SERVER_CONFIG_OPT_INS } from "./serverConfigEvents";
@@ -203,6 +204,14 @@ const CASES: ICase[] = [
     event: (marker) => ({ workflows: [{ name: marker }], runs: [], questions: [] }),
     input: { changes: true },
     delivered: updates,
+  },
+  {
+    name: "deviceHub",
+    tag: WS_METHODS.subscribeDeviceState,
+    start: (r) => deviceHub({ EnvironmentId: ENVIRONMENT_ID }, r),
+    event: (marker) => ({ hosts: [{ label: marker }], devices: [] }),
+    delivered: (resource) =>
+      resource.messages.filter((message) => typeof message === "object" && "State" in message!),
   },
 ];
 

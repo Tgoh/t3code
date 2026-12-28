@@ -370,3 +370,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the tag holds the pull request's whole key, which can pass the 64 characters Windows allows, so the notification wouldn't show.
 - **Status:** read in the code, not reproduced.
 - **Treflex:** not affected; the tag is shortened as a thread's is.
+
+## Device picker: "Running" slides under the Stop button on a phone
+
+- **Where:** the device row in `apps/web/src/components/device/DevicePanel.tsx`, whose version and state are `shrink-0`.
+- **What goes wrong:** in a narrow panel the line is wider than its column, so its end is drawn behind the Stop button.
+- **Status:** reproduced on 2026-12-28 at 390 px, with made-up devices.
+- **Treflex:** not affected; the end of the line is cut with "…" instead.
+
+## Device view: a finger's drag may scroll the page instead of the device
+
+- **Where:** the device picture in `apps/web/src/components/device/DeviceStreamView.tsx`, which sets no `touch-action`.
+- **What goes wrong:** a touch browser can take the drag as its own pan and cancel the pointer, so the device would get only the start of a swipe.
+- **Status:** read in the code, not reproduced; it needs a phone and a running device.
+- **Treflex:** not affected; the picture has `touch-none`.
