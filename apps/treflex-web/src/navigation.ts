@@ -5,7 +5,7 @@ import { type Accessor, createContext, useContext } from "solid-js";
 import type { IShortcutContext } from "./keybindings";
 import type { ILetterKeys } from "./shortcuts";
 
-export type IPaletteView = "root" | "new-thread-in" | "add-project";
+export type IPaletteView = "root" | "new-thread-in" | "add-project" | "files";
 
 export interface INavigation {
   keybindings: Accessor<ResolvedKeybindingsConfig>;

@@ -121,6 +121,14 @@ describe("find in rendered Markdown", () => {
     expect(field()).toBeNull();
   });
 
+  it("passes over a note's title, which isn't in the text", async () => {
+    const { host } = small("> [!NOTE]\n> a note here");
+    await vi.waitFor(() => expect(host.textContent).toContain("a note here"), LOADING);
+    await openFind(host, "note");
+    await vi.waitFor(() => expect(status()).toBe("1/1"));
+    expect(activeText()).toEqual(["note"]);
+  });
+
   it("opens a closed details for a match inside it", async () => {
     const { host } = small("<details><summary>More</summary>\n\nburied\n\n</details>");
     await vi.waitFor(() => expect(host.querySelector("details")).not.toBeNull(), LOADING);

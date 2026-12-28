@@ -1,6 +1,7 @@
 import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
 import { Marked, type Token } from "marked";
 
+import { alertTokens } from "./markdownAlerts";
 import type { IFootnotes } from "./markdownFileTokens";
 import { footnotePlaces, lexWithFootnotes } from "./markdownFootnotes";
 import { blockTokens, inertTokens, separateListsFromLabels } from "./markdownTokens";
@@ -50,7 +51,7 @@ export function createMarkdownLexer(
       next.set(key, reused);
       return reused;
     };
-    const source = lex(questions ? blankCodexQuestionFences(text) : text, streaming);
+    const source = alertTokens(lex(questions ? blankCodexQuestionFences(text) : text, streaming));
     const lexed = options.Host === undefined ? source : hostTokens(source, options.Host);
     const blocks = (options.Inert === true ? inertTokens(lexed) : lexed).map((token) => {
       if (token.type !== "footnotes") return reuse(token);

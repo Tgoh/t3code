@@ -67,7 +67,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: cancelling a running push; a closed folder's dot in four colours; changed-image previews in diffs; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG".
+For Tam to pick from: a closed folder's dot in four colours; chat file links opening in a dialog or the diff.
 
 ## 3. Missing features
 
@@ -79,7 +79,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.
   - The Pull requests page, its footer button and command palette entry, and saved views.
   - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
-  - In all Markdown, a `<picture>`'s dark image in a dark theme; and `> [!NOTE]` quotes as titled notes in chat and files, which only pull request text has.
   - The Code, Guide and Artifacts tabs, on the diff panel. With Code, links to a file, line or commit open here too.
 - **Issues** (`apps/web/src/components/issue`). A thread's linked issues are listed and open on the tracker. What remains, in order, each piece able to go live alone:
   - Reading one in the side panel, as the Pull request tab reads a pull request (`IssueDetailPanel.tsx`), opened from a thread's linked issues and from a workflow run's, with the L key there. The panel is where stock links and unlinks an issue, for the thread beside it or one picked from a list (`IssueThreadLinks.tsx`, `ThreadLinkPicker.tsx`).

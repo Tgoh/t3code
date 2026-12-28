@@ -1,5 +1,7 @@
 // Every file this client loads from apps/web, so an upstream rename breaks here alone. Import only
-// files that reach no React and no `~/` module at run time. Listed in docs/stock-logic.md.
+// files that reach no React and no `~/` module at run time, but for the three names tablePng.ts
+// imports, which vite.config.ts and tsconfig.json each give a file without React. Listed in
+// docs/stock-logic.md.
 
 export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
 export type {
@@ -21,6 +23,11 @@ export {
 export { isPreviewError, type PreviewFailure } from "../../web/src/components/files/previewFailure";
 export type { PreviewFailureCode } from "../../web/src/components/files/previewFailureMessages";
 export { previewHtml } from "../../web/src/components/files/previewHtml";
+export {
+  getProjectFilePickerMatches,
+  groupMatchRanges,
+  PROJECT_FILE_PICKER_RESULT_LIMIT,
+} from "../../web/src/components/files/ProjectFilePicker.logic";
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
 export { isCommentSubmitShortcut } from "../../web/src/components/diffs/commentSubmitShortcut";
 export {
@@ -99,6 +106,23 @@ export {
   type Selection,
   selectionKeyReducer,
 } from "../../web/node_modules/@betteroffice/xlsx/dist/headless.js";
+
+export { type EncodeCanvas, encodeCanvasOnThisThread } from "../../web/src/lib/imageCanvas";
+export type {
+  ImageWorkerResponse,
+  ImageWorkerTask,
+} from "../../web/src/lib/imageCompression.worker";
+
+export const startImageWorker = () =>
+  new Worker(new URL("../../web/src/lib/imageCompression.worker.ts", import.meta.url), {
+    type: "module",
+  });
+
+/** Draws a table on the page as a PNG. The drawing code loads on the first call. */
+export const renderTablePng = async (table: HTMLTableElement): Promise<Blob> => {
+  const stock = await import("../../web/src/components/chat/tablePng");
+  return stock.renderTablePng(table);
+};
 
 /** Loaded on demand, because it brings JSZip, which would join every Office file's download. */
 export const loadBinaryProtocol = () =>
