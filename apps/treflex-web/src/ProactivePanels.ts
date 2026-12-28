@@ -9,7 +9,6 @@ import type { IEnvironment } from "./Environment";
 import { panelIsSheetEffect } from "./Infrastructure/panelLayout";
 import type { IOfferedPanels } from "./Infrastructure/rightPanelMemory";
 import {
-  type IPlacedPullRequest,
   linkedPullRequest,
   linkOf,
   placePullRequest,
@@ -45,8 +44,6 @@ export interface IPanelOffers {
   Watch: IPanelWatch | null;
   /** A finished turn waiting for its checkpoint, with the choice count it would have opened at. */
   Waiting: { RunId: string; Choice: number } | null;
-  /** The key of the thread's linked pull request when it was last on screen. */
-  Linked: string | null;
   /** The last offers of each kind, opened or refused, which aren't made again. */
   Offered: IOfferedPanels;
 }
@@ -167,27 +164,6 @@ function* offerDiff(draft: IThreadSession, runId: string, choice: number): Actio
   yield* panelFollowed(draft);
 }
 
-/** Moves the panel from the thread's linked pull request to the one that replaced it. */
-function* followLinked(
-  draft: IThreadSession,
-  linked: IPlacedPullRequest | null,
-  choice: number,
-): ActionGenerator<boolean> {
-  const { Offers } = draft;
-  const key = linked === null ? null : pullRequestKey(linked.Reference);
-  const before = Offers.Linked;
-  if (key === before) return false;
-  Offers.Linked = key;
-  const shown = shownSurface(draft.Panels.Right);
-  if (linked === null || key === null || before === null || shown?.Kind !== "pullRequest")
-    return false;
-  if (pullRequestKey(shown.Panel.Reference) !== before) return false;
-  Offers.Offered.PullRequests = key;
-  if (choice === Offers.Choice) yield* placePullRequest(draft, linked.Reference, linked.Url, false);
-  yield* panelFollowed(draft);
-  return true;
-}
-
 /** Opens the panel on what the thread newly has to show, unless the person chose a tab since. */
 const followOffers = action(function* followOffers(
   draft: IThreadSession,
@@ -212,11 +188,10 @@ const followOffers = action(function* followOffers(
     watch.Choice = Offers.Choice;
     watch.ChoiceRunId = running;
   }
-  const linked = yield* select(linkedPullRequest, draft);
-  const followed = yield* followLinked(draft, linked, watch.Choice);
   if (!enabled) return;
 
   const links = visibleThreadPullRequests(yield* select(threadPullRequests, draft));
+  const linked = yield* select(linkedPullRequest, draft);
   const pullRequests =
     links.length > 0
       ? links.map(linkOf).sort().join(",")
@@ -245,7 +220,7 @@ const followOffers = action(function* followOffers(
       before.Subagents,
       watch.Choice,
     );
-  else if (newLink && !linkWaits && !followed)
+  else if (newLink && !linkWaits)
     yield* offerPullRequests(draft, pullRequests, links.length, watch.Choice);
 
   const seenRun = before.RunId;

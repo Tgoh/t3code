@@ -177,7 +177,7 @@ export function* pullRequestWatching(
   };
 }
 
-export interface IPlacedPullRequest {
+interface IPlacedPullRequest {
   Reference: IPullRequestReference;
   Url: string;
 }
