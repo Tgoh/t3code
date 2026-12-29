@@ -97,6 +97,7 @@ export function TimelineResponse(props: {
   ids: readonly string[];
   latest: boolean;
   agentRequests: ReadonlySet<string>;
+  hidden: ReadonlySet<string>;
 }) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
@@ -175,6 +176,7 @@ export function TimelineResponse(props: {
   const layout = createMemo(() =>
     layoutResponse({
       Entries: ids().flatMap((id) => factsOf(id) ?? []),
+      Hidden: props.hidden,
       Latest: latest(),
       LatestRun: latestRun(),
       Working: working() || runless(),

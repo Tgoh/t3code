@@ -13,6 +13,8 @@ export interface IThreadError {
   Code: string | null;
   /** The record the error came from, with its change time so a repeated failure differs. */
   Source: string | null;
+  /** The latest run's failure, when it has one. */
+  ItemId: string | null;
 }
 
 const millis = (at: string) => Date.parse(at);
@@ -146,7 +148,13 @@ export function threadRuntimeError(thread: IOpenThread): IThreadError | null {
   const failureItem = latestRootFailureItem(latest, items);
   const { Error: error, Class, Code } = summary(failureItem?.failure ?? null, sessionError);
   if (error === null) return null;
-  return { Error: error, Class, Code, Source: errorSource(failureItem, sessionError, runs, items) };
+  return {
+    Error: error,
+    Class,
+    Code,
+    Source: errorSource(failureItem, sessionError, runs, items),
+    ItemId: failureItem?.id ?? null,
+  };
 }
 
 // Follows getThreadErrorBannerKey in apps/web/src/components/chat/ThreadErrorBanner.tsx; the

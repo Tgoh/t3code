@@ -54,6 +54,7 @@ import {
   openPullRequests,
   threadPullRequests,
 } from "./LinkedPullRequests";
+import { limitNoticeRows } from "./limitRecovery";
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
 import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
 import { MarkdownFinding } from "./Markdown";
@@ -359,6 +360,16 @@ const ThreadConversationBody = (
     const kind = sideThreadKindOf(threadState().Thread);
     return kind !== null && sideThreadComposer(kind) === "read-only";
   };
+  const limitRows = useSelect(limitNoticeRows, session);
+  const [linkedRow, setLinkedRow] = createSignal<string | null>(null);
+  // A search or a link can land on one of them, and a read-only thread has no banner.
+  const hiddenRows = createMemo<ReadonlySet<string>>(
+    () => {
+      const shown = readOnly() || sessionState().Find !== undefined;
+      return new Set(shown ? [] : limitRows().filter((id) => id !== linkedRow()));
+    },
+    { equals: (left, right) => left.size === right.size && [...left].every((id) => right.has(id)) },
+  );
   let scroller!: HTMLDivElement;
   let content!: HTMLDivElement;
   let head!: HTMLDivElement;
@@ -742,6 +753,8 @@ const ThreadConversationBody = (
     const request = (event as CustomEvent<IShowReply>).detail;
     if (request.Shown || request.ThreadId !== threadState().ThreadId) return;
     request.Shown = true;
+    setLinkedRow(request.RowId);
+    flush();
     if (goToRow(request.RowId, "data-reply")) return;
     release();
     void dispatch(loadReply, session, request.MessageId).then((loaded) => {
@@ -1306,6 +1319,7 @@ const ThreadConversationBody = (
         >
           <TimelineMinimap
             ids={timeline().Ids}
+            hidden={hiddenRows()}
             scroller={() => scroller}
             content={() => content}
             onSelect={(id) => goToRow(id, "data-user-message")}
@@ -1353,7 +1367,7 @@ const ThreadConversationBody = (
                       slots={slots}
                       items={() =>
                         (responses()?.Segments[start] ?? []).map((id) =>
-                          timelineItem(threadState(), id),
+                          hiddenRows().has(id) ? undefined : timelineItem(threadState(), id),
                         )
                       }
                       onFocus={enterResponse}
@@ -1362,6 +1376,7 @@ const ThreadConversationBody = (
                         ids={responses()?.Segments[start] ?? []}
                         latest={start === lastStart()}
                         agentRequests={agentRequests()}
+                        hidden={hiddenRows()}
                       />
                     </TimelineSlot>
                   )}
