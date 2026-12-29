@@ -32,6 +32,7 @@ import {
   type IWireServerConfig,
   type IWireServerSettings,
   type IWireUsageSummary,
+  consumeResetCreditEffect,
   refreshProvidersEffect,
   refreshUsageRatesEffect,
   saveProviderInstanceEffect,
@@ -89,6 +90,10 @@ export const refreshProvidersImpl = implementation(refreshProvidersEffect, async
     input.Automatic,
   );
 });
+
+export const consumeResetCreditImpl = implementation(consumeResetCreditEffect, (input) =>
+  inEnvironment(input.EnvironmentId, request(WS_METHODS.providerConsumeResetCredit, input.Input)),
+);
 
 export const updateProviderImpl = implementation(updateProviderEffect, async (input) => {
   const { providers } = encodeUpdated(

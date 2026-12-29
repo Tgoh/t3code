@@ -51,7 +51,11 @@ import {
   voicePrewarmEffect,
   voiceStatusEffect,
 } from "./Infrastructure/dictation";
-import { clockNowEffect, type IVoiceDestination } from "./Infrastructure/preferences";
+import {
+  clockNowEffect,
+  type IVoiceDestination,
+  storedPreferencesEffect,
+} from "./Infrastructure/preferences";
 import { setPreferences } from "./Preferences";
 import { storedClientSettingsEffect } from "./Infrastructure/settings";
 import { ServerError } from "./Infrastructure/serverError";
@@ -298,6 +302,13 @@ export const startDictation = action(function* startDictation(
     });
     return;
   }
+  if (draft.Local.Preferences.VoiceDestination === null) {
+    // Another tab may have picked one since this one read the preferences.
+    const { VoiceDestination } = yield* storedPreferencesEffect();
+    if (VoiceDestination !== null) draft.Local.Preferences.VoiceDestination = VoiceDestination;
+    else if (yield* select(transcribes, draft))
+      yield* setPreferences(draft, { VoiceDestination: "server" });
+  }
   const destination = draft.Local.Preferences.VoiceDestination;
   if (destination === null) {
     yield* openView(draft, { Kind: "settings", Page: "voice" });
@@ -361,6 +372,7 @@ export const startDictation = action(function* startDictation(
       Kind: "error",
       Title: "Voice input is not available",
       Description: status.reason,
+      Setting: { Label: "Voice settings", Page: "voice", SettingId: "voiceDestination" },
     });
     return;
   }
@@ -490,7 +502,10 @@ export const pickCloudVoice = action(function* pickCloudVoice(
   yield* setVoiceDestination(draft, { Provider: provider, Model: model, Grant });
 });
 
-/** Whether the server can transcribe as the destination asks; with none picked, by itself. */
+/**
+ * Whether the server can transcribe as the destination asks; with none picked, by itself, which the
+ * first press then picks.
+ */
 export function* transcribes(draft: IEnvironment): SelectorGenerator<boolean> {
   const { VoiceDestination } = draft.Local.Preferences;
   const can = draft.Replica.Config?.environment.capabilities;

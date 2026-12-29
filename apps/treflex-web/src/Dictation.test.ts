@@ -8,7 +8,7 @@ import {
   fireTimer,
   settled,
 } from "treflex";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   cancelDictation,
@@ -28,8 +28,8 @@ import {
 } from "./Dictation";
 import { selectThread, threadCommand } from "./Environment";
 import type { IRespondRequest, IStartTurn } from "./Infrastructure/commandEffects";
-import type { IDictationRequest } from "./Infrastructure/dictation";
-import type { IPreferences } from "./Infrastructure/preferences";
+import type { IDictationField, IDictationRequest } from "./Infrastructure/dictation";
+import type { IPreferences, IVoiceDestination } from "./Infrastructure/preferences";
 import { openView } from "./Settings";
 import { addContextRecord, type IThreadSession, setDraft } from "./ThreadSession";
 import { chipOf, commentOn } from "./testing/comments";
@@ -283,20 +283,106 @@ describe("dictation", () => {
     expect(voice().Models).toEqual(catalog);
   });
 
-  it("an unchosen destination opens Voice settings, and turning voice off cancels", async () => {
-    const { server, methods, state, phase } = await dictating(
-      READY,
-      {},
-      {
-        ...storedPreferences,
-        VoiceDestination: null,
+  describe("the first press, with no destination picked", () => {
+    const first = async ({
+      hostname = "desk.tail.ts.net",
+      status = READY as object,
+      transcribes = true,
+      commands = {} as IEffectStubs,
+      elsewhere = null as IVoiceDestination,
+      field = null as IDictationField | null,
+    } = {}) => {
+      const held = await dictating(
+        status,
+        {
+          environmentInfo: () => ({
+            Authenticated: true,
+            BootstrapMethods: ["one-time-token"],
+            EnvironmentId: "env-1",
+            Label: "Test",
+            FileAttachmentLimit: null,
+            UploadRoute: null,
+            Hostname: hostname,
+            Session: { authenticated: true, permissions: [] },
+          }),
+          ...commands,
+        } as never,
+        { ...storedPreferences, VoiceDestination: null },
+      );
+      const { config, ...rest } = configSnapshot([]);
+      const environment = { capabilities: { voiceTranscription: transcribes } };
+      await held.server.sendConfig({ ...rest, config: { ...config, environment } });
+      const { server } = held;
+      server.device.Preferences.VoiceDestination = elsewhere;
+      await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY, field);
+      return {
+        ...held,
+        picked: () => server.device.Preferences.VoiceDestination,
+        view: () => server.environment().Local.View,
+      };
+    };
+    const VOICE = { Kind: "settings", Page: "voice" };
+
+    it.each([
+      ["the message box, on the server's own machine", "localhost", null],
+      ["the message box, from another machine", "desk.tail.ts.net", null],
+      [
+        "a question's answer, from another machine",
+        "desk.tail.ts.net",
+        { Kind: "answer", RequestId: "r", QuestionId: "q" },
+      ],
+    ] satisfies [string, string, IDictationField | null][])(
+      "records into %s, and picks the server from then on",
+      async (_name, hostname, field) => {
+        const at = await first({ hostname, field });
+        expect(at.methods()).toEqual(["start"]);
+        expect(at.picked()).toBe("server");
+        expect(at.server.environment().Local.Preferences.VoiceDestination).toBe("server");
+        expect(at.view()).not.toEqual(VOICE);
       },
     );
-    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
-    expect(server.environment().Local.View).toEqual({ Kind: "settings", Page: "voice" });
-    expect(methods()).toEqual([]);
 
-    await server.runtime.dispatch(setVoiceDestination, server.envId(), "server");
+    it("opens Voice settings when the server can't transcribe, and picks nothing", async () => {
+      const at = await first({ transcribes: false });
+      expect(at.view()).toEqual(VOICE);
+      expect(at.methods()).toEqual([]);
+      expect(at.picked()).toBeNull();
+    });
+
+    it("keeps a cloud service another tab picked since this one opened", async () => {
+      const elsewhere = { Provider: "openai", Model: null, Grant: "g" } as const;
+      const at = await first({ elsewhere });
+      expect(at.picked()).toEqual(elsewhere);
+      expect(at.calls).toMatchObject([{ Method: "start", Args: [{ Cloud: elsewhere }] }]);
+    });
+
+    it("stays off when another tab turned voice off since this one opened", async () => {
+      const at = await first({ elsewhere: "off" });
+      expect(at.picked()).toBe("off");
+      expect(at.methods()).toEqual([]);
+    });
+
+    it("says there's no model, with the way to settings, and downloads none", async () => {
+      const voiceModelCommand = vi.fn();
+      const voiceModels = () => [voiceModel("parakeet", "downloadable")];
+      const at = await first({ commands: { voiceModels, voiceModelCommand } });
+      expect(at.state()).toMatchObject({ Error: MISSING_MODEL, ErrorAction: "settings" });
+      expect(at.methods()).toEqual([]);
+      expect(voiceModelCommand).not.toHaveBeenCalled();
+    });
+
+    it("says why transcription isn't available, with the way to settings", async () => {
+      const at = await first({ status: { supported: false, reason: "No engine" } });
+      expect(at.server.takeToasts()).toMatchObject([
+        { Description: "No engine", Setting: { Page: "voice" } },
+      ]);
+      expect(at.methods()).toEqual([]);
+      expect(at.state().Phase).toBe("idle");
+    });
+  });
+
+  it("turning voice off cancels a recording", async () => {
+    const { server, methods, state, phase } = await dictating();
     await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
     await phase("recording");
     await server.runtime.dispatch(setVoiceDestination, server.envId(), "off");

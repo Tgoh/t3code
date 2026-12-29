@@ -7,6 +7,7 @@ import {
   FIELD_GONE,
   type IFieldSubmit,
   recording,
+  setVoiceDestination,
   startDictation,
   submitAfterDictation,
 } from "./Dictation";
@@ -147,6 +148,15 @@ describe("dictating into a comment box", () => {
     await app.hear(started.Field, "not needed");
     expect(app.sent.commentOnPullRequest.mock.calls[0]![0].Body).toContain("not needed");
     expect(app.sent.actOnPullRequest.mock.calls[0]![0].Input).toMatchObject({ action: "close" });
+  });
+
+  it("shows the mic before a destination is picked", async () => {
+    const app = await shown();
+    await app.server.runtime.dispatch(setVoiceDestination, app.server.envId(), null);
+    await app.press("Comment on pull request");
+    await app.press("Start voice input");
+    expect(app.calls.at(-1)!.Method).toBe("start");
+    expect(app.server.device.Preferences.VoiceDestination).toBe("server");
   });
 
   it("puts the words in the box, and sends them if that was asked for", async () => {

@@ -37,7 +37,7 @@ import ThreadSession from "./ThreadSession";
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 const PILL = "flex min-w-0 items-center gap-1.5 rounded-full p-0.5 ring-1 ring-inset";
-const PILL_SIZE = "h-9 max-w-fit grow-[1.5] basis-0 sm:h-8";
+const PILL_SIZE = "h-9 max-w-fit sm:h-8";
 // Phones give it a row of its own, so the field's buttons stay together below it.
 const PILL_COMPACT = "h-7 max-sm:order-first max-sm:basis-full sm:h-6";
 const PILL_IDLE = "bg-muted/48 ring-border";
@@ -45,6 +45,8 @@ const PILL_ERROR = "bg-destructive/6 text-destructive ring-destructive/24";
 
 const pillClass = (compact: boolean | undefined, tone: string) =>
   `${PILL} ${compact ? PILL_COMPACT : PILL_SIZE} ${tone}`;
+const idlePillClass = (compact: boolean | undefined) =>
+  `${pillClass(compact, PILL_IDLE)} ${compact ? "" : "grow-[1.5] basis-0"}`;
 
 const ERROR_LABELS: Record<IDictationErrorCode, string> = {
   "microphone-blocked": "Mic blocked",
@@ -260,7 +262,7 @@ export function DictationPill(props: {
         </div>
       }
     >
-      <div class={pillClass(props.compact, PILL_IDLE)}>
+      <div class={idlePillClass(props.compact)}>
         <Button
           variant="ghost"
           size={iconSize()}

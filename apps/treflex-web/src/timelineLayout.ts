@@ -371,6 +371,8 @@ export interface ILatestRun {
 
 export interface IResponseInput {
   Entries: ReadonlyArray<IEntryFacts>;
+  /** The entries left out, whose failures still decide how their run's work is grouped. */
+  Hidden: ReadonlySet<string>;
   /** The thread's last response, the only one a running turn can be in. */
   Latest: boolean;
   LatestRun: ILatestRun | null;
@@ -859,8 +861,9 @@ const breaksGroup = (entry: IEntryFacts) => entry.Standalone || entry.Compaction
 export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   const working = input.Working && input.Latest;
   const zen = input.Visibility === "zen";
+  const hidden = input.Entries.filter((entry) => input.Hidden.has(entry.Id));
   const shown = shownEntries(
-    input.Entries,
+    input.Entries.filter((entry) => !input.Hidden.has(entry.Id)),
     input.Visibility,
     working && input.LatestRun?.TurnEnded !== true,
   );
@@ -887,7 +890,7 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   if (input.LatestRun?.Status === "failed") failed.add(input.LatestRun.Id);
   const usageLimited = new Set<string>();
   const otherFailures = new Set<string>();
-  for (const entry of entries) {
+  for (const entry of [...entries, ...hidden]) {
     if (entry.FailedRun === null || entry.RunId === null) continue;
     failed.add(entry.RunId);
     (entry.FailedRun === "usage_limit" ? usageLimited : otherFailures).add(entry.RunId);
@@ -1189,10 +1192,14 @@ function joinOwnMessages(
 }
 
 /** Whether a response's first row is the person's own message. */
-export function startsWithOwnMessage(draft: IOpenThread, ids: readonly string[]): boolean {
+export function startsWithOwnMessage(
+  draft: IOpenThread,
+  ids: readonly string[],
+  hidden: ReadonlySet<string>,
+): boolean {
   for (const id of ids) {
     const item = timelineItem(draft, id);
-    if (item === undefined || !isRowVisible(draft, id)) continue;
+    if (item === undefined || hidden.has(id) || !isRowVisible(draft, id)) continue;
     if (
       repeatsAnswer(
         item,

@@ -86,9 +86,10 @@ export function VoiceSetup() {
       return cloudSupported()
         ? `Where your speech is turned into text. ${environmentState().Label} sends your recordings to ${CLOUD_SPEECH_PROVIDER_NAMES[held.Provider]}.`
         : `${environmentState().Label} can't send audio to ${CLOUD_SPEECH_PROVIDER_NAMES[held.Provider]}. Choose another destination.`;
-    return supported()
-      ? `Where your speech is turned into text. ${environmentState().Label} transcribes it with a model on that machine; audio goes nowhere else.`
-      : `${environmentState().Label} can't transcribe audio on this platform.`;
+    if (!supported()) return `${environmentState().Label} can't transcribe audio on this platform.`;
+    return destination() === null
+      ? `Where your speech is turned into text. Your first dictation picks ${environmentState().Label}, which transcribes it with a model on that machine; audio goes nowhere else.`
+      : `Where your speech is turned into text. ${environmentState().Label} transcribes it with a model on that machine; audio goes nowhere else.`;
   };
   const canManageKey = () => sessionGrantsScope(environmentState().Session, AuthSettingsWriteScope);
   return (

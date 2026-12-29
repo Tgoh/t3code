@@ -43,6 +43,7 @@ describe("threadRuntimeError", () => {
       Class: "provider_error",
       Code: null,
       Source: "error-1@2026-11-20T00:00:00.000Z",
+      ItemId: "error-1",
     });
   });
 

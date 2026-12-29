@@ -103,6 +103,7 @@ export function TimelineResponse(props: {
   below: readonly string[];
   latest: boolean;
   agentRequests: ReadonlySet<string>;
+  hidden: ReadonlySet<string>;
 }) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
@@ -177,7 +178,7 @@ export function TimelineResponse(props: {
     return held === "zen" && sessionState().Find !== undefined ? "hideAll" : held;
   });
   const rowsAbove = createMemo(() => props.above);
-  const ownBelow = createMemo(() => startsWithOwnMessage(threadState(), props.below));
+  const ownBelow = createMemo(() => startsWithOwnMessage(threadState(), props.below, props.hidden));
   const expanded = (key: string) => sessionState().ExpandedRows[key] === true;
   const ownAbove = createMemo(() => {
     const above = rowsAbove();
@@ -185,6 +186,7 @@ export function TimelineResponse(props: {
     const run = latestRun();
     return endsWithOwnMessage({
       Entries: above.flatMap((id) => readFacts(id, above) ?? []),
+      Hidden: props.hidden,
       Latest: false,
       LatestRun: run === null ? null : { ...run, TurnEnded: false },
       Working: working(),
@@ -199,6 +201,7 @@ export function TimelineResponse(props: {
   const layout = createMemo(() =>
     layoutResponse({
       Entries: ids().flatMap((id) => factsOf(id) ?? []),
+      Hidden: props.hidden,
       Latest: latest(),
       LatestRun: latestRun(),
       Working: working() || runless(),

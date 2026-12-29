@@ -93,11 +93,13 @@ function layout(
     visibility?: ToolCallVisibility;
     attempts?: Record<string, IAttempt>;
     requests?: string[];
+    hidden?: string[];
     ownAbove?: boolean;
     ownBelow?: boolean;
   } = {},
 ): ILayoutRow[] {
   return layoutResponse({
+    Hidden: new Set(options.hidden),
     Entries: items.flatMap((held) => entryFacts(held, options.attempts?.[held.id] ?? null) ?? []),
     Latest: options.latest ?? true,
     LatestRun: options.run === undefined ? settled : options.run,
@@ -262,6 +264,22 @@ describe("the timeline's turn folds", () => {
     expect(shape(layout(stopped))).toEqual(["u", "group t,c1", "i"]);
     const streaming = [...turn.slice(0, 3), reply("a", 3, { streaming: true })];
     expect(shape(layout(streaming))).toEqual(["u", "group t,c1", "a +meta"]);
+  });
+
+  it("keeps a usage-limited run's work grouped while its failure is hidden", () => {
+    const limited = [
+      ...turn.slice(0, 3),
+      reply("said", 3),
+      reply("limit", 4),
+      item("error", "e", 5, {
+        status: "failed",
+        failure: { class: "usage_limit", message: "Limit reached" },
+      }),
+    ];
+    const run = { ...settled, Status: "failed" };
+    const hidden = ["limit", "e"];
+    expect(shape(layout(limited, { run })).slice(0, 3)).toEqual(["u", "group t,c1", "said"]);
+    expect(shape(layout(limited, { run, hidden }))).toEqual(["u", "group t,c1", "said +meta"]);
   });
 
   it("puts back-to-back subagents of one provider turn in one row", () => {
@@ -471,6 +489,7 @@ describe("the timeline's turn folds", () => {
       steer("s4", 6),
     ];
     expect(joins(layout(items))).toEqual(["s1v", "^s2"]);
+    expect(joins(layout(items, { hidden: ["agent"] }))).toEqual(["s1v", "^s2v", "^s3"]);
     expect(joins(layout(items, { ownAbove: true, ownBelow: true }))).toEqual([
       "^s1v",
       "^s2",

@@ -29,6 +29,7 @@ import {
   archivedShellImpl,
   changeKeybindingImpl,
   checkProvidersImpl,
+  consumeResetCreditImpl,
   refreshProvidersImpl,
   refreshUsageRatesImpl,
   saveProviderInstanceImpl,
@@ -436,6 +437,7 @@ runtime.registerImplementation(addressImpl);
 runtime.registerImplementation(writeAddressImpl);
 runtime.registerImplementation(stepBackImpl);
 runtime.registerResourceType("addressHistory", addressHistory);
+runtime.registerImplementation(consumeResetCreditImpl);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);
 runtime.registerImplementation(changeKeybindingImpl);

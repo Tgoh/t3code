@@ -49,13 +49,15 @@ interface IGeometry {
  */
 export function TimelineMinimap(props: {
   ids: readonly string[];
+  hidden: ReadonlySet<string>;
   scroller: () => HTMLElement;
   content: () => HTMLElement;
   onSelect: (id: string) => void;
   onStep: (direction: "previous" | "next") => void;
 }) {
   const threadState = useEntity(useProvider(OpenThread));
-  const itemAt = (id: string) => timelineItem(threadState(), id);
+  const itemAt = (id: string) =>
+    props.hidden.has(id) ? undefined : timelineItem(threadState(), id);
   const messages = createMemo<readonly string[]>(
     () => {
       const ids = props.ids;

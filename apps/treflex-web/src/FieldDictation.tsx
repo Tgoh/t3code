@@ -59,11 +59,9 @@ export function useFieldVoice(field: () => IThreadField | null): IFieldVoice {
 export const usePanelVoice = (field: () => IPanelField | null): IFieldVoice =>
   useVoice(() => NO_THREAD, field);
 
-// Follows useTextFieldSpeech in apps/web/src/speech/useTextFieldSpeech.tsx. The mic stays hidden
-// until a destination is picked, since picking one leaves the page the field is on.
+// Follows useTextFieldSpeech in apps/web/src/speech/useTextFieldSpeech.tsx.
 function useVoice(threadId: () => string, field: () => IDictationField | null): IFieldVoice {
   const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
   const can = useSelect(transcribes, environment);
   const dictation = useProvider(Dictation);
   const current = useSelect(recording, dictation);
@@ -80,8 +78,7 @@ function useVoice(threadId: () => string, field: () => IDictationField | null): 
     },
     held,
     busy,
-    offered: () =>
-      canCaptureVoice() && environmentState().Local.Preferences.VoiceDestination !== null && can(),
+    offered: () => canCaptureVoice() && can(),
     elsewhere: () => held() === null && dictationBusy(current().Phase),
     start: (text) => void dispatch(startDictation, environment, threadId(), text, field()),
     stop: () => void dispatch(stopDictation, dictation),
