@@ -3,6 +3,8 @@ import type {
   ClientSettings,
   KeybindingRule,
   OrchestrationV2ArchivedShellSnapshot,
+  ProviderConsumeResetCreditInput,
+  ProviderConsumeResetCreditResult,
   ProviderInstanceMutation,
   ServerConfig,
   ServerSettings,
@@ -34,6 +36,18 @@ interface IRefreshProvidersEffect extends Effect {
 export const refreshProvidersEffect = defineEffect<IRefreshProvidersEffect, void>(
   "refreshProviders",
 );
+
+interface IConsumeResetCreditEffect extends Effect {
+  $Type: "consumeResetCredit";
+  EnvironmentId: string;
+  Input: ProviderConsumeResetCreditInput;
+}
+
+/** Spends a reset credit, which can't be undone. */
+export const consumeResetCreditEffect = defineEffect<
+  IConsumeResetCreditEffect,
+  ProviderConsumeResetCreditResult
+>("consumeResetCredit");
 
 interface IUpdateProviderEffect extends Effect {
   $Type: "updateProvider";

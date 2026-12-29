@@ -9,7 +9,7 @@ import Environment from "./Environment";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem, IWireThreadShell, IWireTurnItem } from "./Infrastructure/wire";
-import { limitRecovery } from "./limitRecovery";
+import { limitNoticeRows, limitRecovery } from "./limitRecovery";
 import { LimitRecoveryBanner } from "./LimitRecoveryBanner";
 import { connect } from "./testing/server";
 import {
@@ -178,6 +178,59 @@ async function stopped(
   };
   return { server, host, sent, report, button, press };
 }
+
+describe("limitNoticeRows", () => {
+  const LIMIT = "You've hit your session limit · resets 7:10am";
+  const inTurn = (id: string, ordinal: number, fields: object, turn = "turn-2") =>
+    ({
+      ...commandItem(id, "run-1", ordinal),
+      providerTurnId: turn,
+      ...fields,
+    }) as unknown as IWireTurnItem;
+  const said = (id: string, ordinal: number, text: string, turn?: string) =>
+    inTurn(id, ordinal, { type: "assistant_message", text }, turn);
+  const failed = inTurn("error-2", 9, {
+    type: "error",
+    status: "failed",
+    failure: { class: "usage_limit", message: "Limit reached", code: null, retryable: null },
+  });
+  const notice = (id: string, nativeId: string, driver = "claudeAgent") =>
+    inTurn(id, 5, {
+      type: "system_notice",
+      message: "Paused",
+      nativeItemRef: { driver, nativeId },
+    });
+
+  const read = async (items: IWireTurnItem[], status = "failed") => {
+    const { server } = await stopped();
+    await server.sendThread(
+      snapshotOf({ ...emptyProjection(), runs: [run("run-1", 1, status)], turnItems: items }, 2),
+    );
+    await settled();
+    return server.runtime.select(limitNoticeRows, server.session());
+  };
+
+  it("takes the failure, Claude's pauses and its limit message, and nothing else it said", async () => {
+    const rows = await read([
+      said("earlier", 1, LIMIT, "turn-1"),
+      said("work", 2, "I've changed the file."),
+      notice("pause", "usage-limit:turn-2:1"),
+      notice("other", "compact:1"),
+      notice("elsewhere", "usage-limit:turn-2:1", "codex"),
+      said("limit", 8, LIMIT),
+      failed,
+    ]);
+    expect(rows.toSorted()).toEqual(["error-2", "limit", "pause"]);
+  });
+
+  it("leaves a last reply that says more than the limit", async () => {
+    expect(await read([said("reply", 8, `${LIMIT}. I got halfway.`), failed])).toEqual(["error-2"]);
+  });
+
+  it("gives them back once the thread isn't stopped there", async () => {
+    expect(await read([said("limit", 8, LIMIT), failed], "completed")).toEqual([]);
+  });
+});
 
 describe("LimitRecoveryBanner", () => {
   it("takes the error banner's place, and resumes or snoozes the thread at the reset", async () => {

@@ -1,5 +1,7 @@
 import { usageLoadingState } from "@t3tools/client-runtime/state/usage-progress";
 import {
+  type ProviderConsumeResetCreditInput,
+  type ProviderConsumeResetCreditOutcome,
   type ProviderInstanceConfig,
   resolveProviderInstanceEnabled,
   type UsageProviderKind,
@@ -20,8 +22,10 @@ import {
 import { createProvider } from "treflex-solid";
 
 import { clockNowEffect } from "./Infrastructure/preferences";
-import { ServerError } from "./Infrastructure/serverError";
+import type { IEnvironment } from "./Environment";
+import { isUnanswered, ServerError } from "./Infrastructure/serverError";
 import {
+  consumeResetCreditEffect,
   type IWireServerSettings,
   type IWireUsageInput,
   type IWireUsageSummary,
@@ -268,6 +272,32 @@ export const refreshUsage = action(function* refreshUsage(
   const window = draft.Window;
   if (window !== null)
     yield* readWindow(draft, { Days: window.Days, Input: { ...window.Input } }, true);
+});
+
+const RESET_OUTCOMES: Record<ProviderConsumeResetCreditOutcome, string> = {
+  reset: "Reset applied. Your windows have cleared.",
+  nothingToReset: "Nothing to reset right now.",
+  noCredit: "No reset credit left.",
+  alreadyRedeemed: "That credit was already redeemed.",
+};
+
+/**
+ * Spends a reset credit and answers with what came of it. The changed limits arrive on the config
+ * stream.
+ */
+export const consumeResetCredit = action(function* consumeResetCredit(
+  draft: IEnvironment,
+  input: ProviderConsumeResetCreditInput,
+): OpenGenerator<string> {
+  const [failure, result] = yield* attempt(
+    open(consumeResetCreditEffect({ EnvironmentId: draft.EnvironmentId, Input: input })),
+    ServerError,
+  );
+  if (!failure) return result.warning ?? RESET_OUTCOMES[result.outcome];
+  // The credit may be spent, so this can't say to try again.
+  return isUnanswered(failure)
+    ? "The connection dropped before the server answered. Check your limits before using another."
+    : failure.message;
 });
 
 export const RefreshingUsage = [refreshUsage, loadUsage];

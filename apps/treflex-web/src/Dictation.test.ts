@@ -8,7 +8,7 @@ import {
   fireTimer,
   settled,
 } from "treflex";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   cancelDictation,
@@ -283,20 +283,79 @@ describe("dictation", () => {
     expect(voice().Models).toEqual(catalog);
   });
 
-  it("an unchosen destination opens Voice settings, and turning voice off cancels", async () => {
-    const { server, methods, state, phase } = await dictating(
-      READY,
-      {},
-      {
-        ...storedPreferences,
-        VoiceDestination: null,
-      },
-    );
-    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
-    expect(server.environment().Local.View).toEqual({ Kind: "settings", Page: "voice" });
-    expect(methods()).toEqual([]);
+  describe("the first press, with no destination picked", () => {
+    const first = async (
+      hostname: string,
+      { status = READY as object, transcribes = true, commands = {} as IEffectStubs } = {},
+    ) => {
+      const held = await dictating(
+        status,
+        {
+          environmentInfo: () => ({
+            Authenticated: true,
+            BootstrapMethods: ["one-time-token"],
+            EnvironmentId: "env-1",
+            Label: "Test",
+            FileAttachmentLimit: null,
+            UploadRoute: null,
+            Hostname: hostname,
+            Session: { authenticated: true, permissions: [] },
+          }),
+          ...commands,
+        } as never,
+        { ...storedPreferences, VoiceDestination: null },
+      );
+      const { config, ...rest } = configSnapshot([]);
+      const environment = { capabilities: { voiceTranscription: transcribes } };
+      await held.server.sendConfig({ ...rest, config: { ...config, environment } });
+      await held.server.runtime.dispatch(startDictation, held.server.envId(), THREAD_ID, EMPTY);
+      const { server } = held;
+      return {
+        ...held,
+        picked: () => server.device.Preferences.VoiceDestination,
+        view: () => server.environment().Local.View,
+      };
+    };
+    const VOICE = { Kind: "settings", Page: "voice" };
 
-    await server.runtime.dispatch(setVoiceDestination, server.envId(), "server");
+    it("records on the server's own machine, and picks the server from then on", async () => {
+      const at = await first("localhost");
+      expect(at.methods()).toEqual(["start"]);
+      expect(at.picked()).toBe("server");
+      expect(at.view()).not.toEqual(VOICE);
+    });
+
+    it.each([
+      ["from another machine", "desk.tail.ts.net", true],
+      ["when the server can't transcribe", "localhost", false],
+    ])("opens Voice settings %s, and picks nothing", async (_name, hostname, transcribes) => {
+      const at = await first(hostname, { transcribes });
+      expect(at.view()).toEqual(VOICE);
+      expect(at.methods()).toEqual([]);
+      expect(at.picked()).toBeNull();
+    });
+
+    it("says there's no model, with the way to settings, and downloads none", async () => {
+      const voiceModelCommand = vi.fn();
+      const voiceModels = () => [voiceModel("parakeet", "downloadable")];
+      const at = await first("localhost", { commands: { voiceModels, voiceModelCommand } });
+      expect(at.state()).toMatchObject({ Error: MISSING_MODEL, ErrorAction: "settings" });
+      expect(at.methods()).toEqual([]);
+      expect(voiceModelCommand).not.toHaveBeenCalled();
+    });
+
+    it("says why transcription isn't available, with the way to settings", async () => {
+      const at = await first("localhost", { status: { supported: false, reason: "No engine" } });
+      expect(at.server.takeToasts()).toMatchObject([
+        { Description: "No engine", Setting: { Page: "voice" } },
+      ]);
+      expect(at.methods()).toEqual([]);
+      expect(at.state().Phase).toBe("idle");
+    });
+  });
+
+  it("turning voice off cancels a recording", async () => {
+    const { server, methods, state, phase } = await dictating();
     await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
     await phase("recording");
     await server.runtime.dispatch(setVoiceDestination, server.envId(), "off");

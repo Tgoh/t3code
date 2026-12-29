@@ -18,6 +18,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider, useResource, useSelect } from "treflex-solid";
 
+import { AccountChip } from "./AccountChip";
 import { ProviderIcon } from "./brand";
 import type { IChecklistStep } from "./checklist";
 import { formatContextTokens } from "./compaction";
@@ -31,7 +32,6 @@ import { openView, timestampFormat } from "./Settings";
 import { rowConnection } from "./Shell";
 import { ROW, SECTION, SUB_HEADING } from "./threadDetailsStyles";
 import {
-  accountInitials,
   type ILimitGroup,
   type ILimitRow,
   type IUsageTone,
@@ -515,27 +515,6 @@ export function TasksSection(props: {
         </ul>
       </Show>
     </section>
-  );
-}
-
-// Follows AccountChip in apps/web/src/components/usage/UsageLimitsPooled.tsx.
-function AccountChip(props: { email: string }) {
-  const hue = () => {
-    let hash = 0;
-    for (let index = 0; index < props.email.length; index += 1)
-      hash = (hash * 31 + props.email.charCodeAt(index)) | 0;
-    return Math.abs(hash) % 360;
-  };
-  return (
-    <span
-      class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs leading-none font-semibold"
-      style={{
-        "background-color": `oklch(0.85 0.08 ${hue()})`,
-        color: `oklch(0.35 0.1 ${hue()})`,
-      }}
-    >
-      {accountInitials(props.email)}
-    </span>
   );
 }
 

@@ -26,6 +26,7 @@ import {
   THREAD_ID,
   waitingOnApprovals,
 } from "./testing/threadFixture";
+import { closeFind, openFind } from "./threadFind";
 import { rememberScroll } from "./ThreadSession";
 import { EmbeddedThread } from "./ThreadView";
 import { TURN_OFFSET } from "./turnSteps";
@@ -791,6 +792,99 @@ describe("drawing only the messages near the view", () => {
     await painted();
     expect(view.message(35)).toBeNull();
     expect(top()).toBeCloseTo(before, 0);
+  });
+});
+
+describe.each(TIMELINES)("a thread stopped by a usage limit, %s", (_name, drawsNear) => {
+  beforeEach(() => void (light = drawsNear));
+  const LAST = 39;
+  const later = Array.from({ length: 40 }, (_, part) => ({
+    ...reply(LAST, part + 10),
+    runId: null,
+    type: "notification",
+    source: { kind: "subagent", childThreadId: "child-1", taskIds: [] },
+    outcome: "completed",
+    summary: BODY,
+  })) as unknown as IWireTurnItem[];
+  const stopped = async (after: IWireTurnItem[] = []) => {
+    const server = await open();
+    const { config, ...rest } = streamingConfig();
+    await server.sendConfig({ ...rest, config: { ...config, threadFind: true } });
+    await server.sendShell({
+      kind: "thread.updated",
+      sequence: 2,
+      location: "active",
+      thread: {
+        id: THREAD_ID,
+        projectId: "project-1",
+        title: "Stopped",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        latestRunId: `run-${LAST}`,
+        lineage: { rootThreadId: THREAD_ID, parentThreadId: null, relationshipToParent: null },
+      },
+    } as never);
+    const providerTurnId = "turn-1";
+    const limit = [
+      { ...reply(LAST, 5, "You've hit your session limit"), providerTurnId },
+      {
+        ...commandItem("limit-error", `run-${LAST}`, LAST * 1000 + 6),
+        type: "error",
+        status: "failed",
+        failure: { class: "usage_limit", message: "Limit reached", code: null, retryable: null },
+        providerTurnId,
+      },
+    ] as unknown as IWireTurnItem[];
+    const items = [...turns(Array.from({ length: LAST + 1 }, () => 4)), ...limit];
+    const held = snapshot(items, "failed") as unknown as {
+      projection: { turnItems: unknown[]; visibleTurnItems: unknown[] };
+    };
+    held.projection.turnItems.push(...after);
+    held.projection.visibleTurnItems.push(...after.map(localRow));
+    await server.sendThread(held as never);
+    await server.sendThread({ kind: "synchronized" });
+    await settled();
+    const view = show(server);
+    await painted();
+    const limitRow = () => view.scroller.querySelector(`[data-reply="reply-${LAST}-5"]`);
+    const box = () => view.scroller.querySelector<HTMLElement>(`[data-response="said-${LAST}"]`)!;
+    const height = () => box().getBoundingClientRect().height;
+    const find = async (on: boolean) => {
+      if (on) await server.runtime.dispatch(openFind, server.sessionId(), "light");
+      else await server.runtime.dispatch(closeFind, server.sessionId());
+      await settled();
+      await painted();
+    };
+    return { ...view, server, limitRow, height, find };
+  };
+
+  it("leaves out what the banner says, but not from a search or a link to it", async () => {
+    const view = await stopped();
+    expect(document.querySelector('[data-notice="limit-recovery"]')).not.toBeNull();
+    expect(view.limitRow()).toBeNull();
+    expect(view.scroller.textContent).not.toContain("Limit reached");
+    await view.find(true);
+    expect(view.limitRow()).not.toBeNull();
+    expect(view.scroller.textContent).toContain("Limit reached");
+    await view.find(false);
+    expect(view.limitRow()).toBeNull();
+    follow(LAST, 5);
+    await vi.waitFor(() => expect(view.limitRow()).not.toBeNull());
+  });
+
+  it.runIf(drawsNear)("measures the response again when they come and go undrawn", async () => {
+    const view = await stopped(later);
+    follow(LAST, 2);
+    await reached(view, LAST, 2);
+    const without = view.height();
+    view.scroller.focus();
+    await userEvent.keyboard("{Home}");
+    await vi.waitFor(() => expect(view.message(LAST)).toBeNull());
+    await view.find(true);
+    await vi.waitFor(() => expect(view.height()).toBeGreaterThan(without + 20));
+    expect(view.message(LAST)).toBeNull();
+    await view.find(false);
+    await vi.waitFor(() => expect(view.height()).toBeCloseTo(without, 0));
+    expect(view.message(LAST)).toBeNull();
   });
 });
 

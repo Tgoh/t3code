@@ -1,4 +1,7 @@
-import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  limitRecoveryOwnsSnooze,
+  withoutUsageLimitNoticeRows,
+} from "@t3tools/client-runtime/state/thread-execution";
 import { RunId } from "@t3tools/contracts";
 import { usageLimitNoticeResetAt } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
@@ -18,7 +21,7 @@ import {
 import { sendThreadCommand } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
-import type { IWireThreadShell } from "./Infrastructure/wire";
+import type { IWireThreadShell, IWireTurnItem } from "./Infrastructure/wire";
 import { showsCopy } from "./OpenThread";
 import { threadRuntimeError } from "./threadError";
 import type { IThreadSession } from "./ThreadSession";
@@ -42,6 +45,42 @@ export function* limitStop(draft: IThreadSession): SelectorGenerator<ILimitStop 
   if (error?.Class !== "usage_limit") return null;
   return { Thread: row, RunId: row.latestRunId, Code: error.Code };
 }
+
+// Follows deriveUsageLimitNoticeRows in packages/client-runtime/src/state/threadExecution.ts.
+/** The timeline rows that say only what the usage limit banner does. */
+export function* limitNoticeRows(draft: IThreadSession): SelectorGenerator<string[]> {
+  if ((yield* limitStop(draft)) === null) return [];
+  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  const failure = thread?.TurnItems[threadRuntimeError(thread)?.ItemId ?? ""];
+  if (thread === undefined || failure === undefined) return [];
+  const rootNodeId = thread.Runs[failure.runId ?? ""]?.rootNodeId;
+  const rows: string[] = [];
+  let last: IWireTurnItem | null = null;
+  for (const item of Object.values(thread.TurnItems)) {
+    if (item.runId !== failure.runId) continue;
+    const ownTurn = item.providerTurnId !== null && item.providerTurnId === failure.providerTurnId;
+    if (item.type === "error") {
+      const limited = item.status === "failed" && item.failure.class === "usage_limit";
+      if (limited && item.nodeId === rootNodeId) rows.push(item.id);
+    } else if (item.type === "system_notice") {
+      const pauses =
+        item.nativeItemRef?.driver === "claudeAgent" &&
+        item.nativeItemRef.nativeId?.startsWith(`usage-limit:${item.providerTurnId}:`) === true;
+      if (ownTurn && pauses && item.nodeId === rootNodeId && item.parentItemId === null)
+        rows.push(item.id);
+    } else if (item.type === "assistant_message" && ownTurn && item.parentItemId === null) {
+      if (last === null || item.ordinal > last.ordinal) last = item;
+    }
+  }
+  if (last !== null && saysOnlyTheLimit(last)) rows.push(last.id);
+  return rows;
+}
+
+const saysOnlyTheLimit = (item: IWireTurnItem) =>
+  withoutUsageLimitNoticeRows([{ item }] as never, {
+    itemIds: new Set(),
+    providerNoticeItemId: item.id as never,
+  }).length === 0;
 
 const millis = (at: string | null | undefined) => (at == null ? null : Date.parse(at));
 

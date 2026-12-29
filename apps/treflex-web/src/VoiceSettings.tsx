@@ -7,7 +7,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts";
 import { createSignal, For, Show } from "solid-js";
-import { useInFlight, useDispatch, useEntity, useProvider } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import CloudVoiceDialog from "./CloudVoiceDialog";
 import { CloudModelRow, CloudVoiceIcon } from "./CloudVoiceRows";
@@ -28,7 +28,7 @@ import {
 } from "./ui/Select";
 import { Switch } from "./ui/Switch";
 import { cancelDownload, downloadModel, megabytes, selectModel } from "./VoiceModels";
-import { setRawAudio, setVoiceDestination } from "./Dictation";
+import { setRawAudio, setVoiceDestination, startsUnasked } from "./Dictation";
 
 const rowSelect = "w-full md:w-auto md:min-w-44";
 
@@ -62,6 +62,7 @@ export function VoiceSetup() {
     return held !== null && typeof held === "object" ? held : null;
   };
   const capabilities = () => environmentState().Replica.Config?.environment.capabilities;
+  const unasked = useSelect(startsUnasked, environment);
   const supported = () => capabilities()?.voiceTranscription === true;
   const cloudSupported = () => capabilities()?.cloudVoiceTranscription === true;
   // The service being set up, which dictation doesn't use until its dialog says so.
@@ -86,6 +87,8 @@ export function VoiceSetup() {
       return cloudSupported()
         ? `Where your speech is turned into text. ${environmentState().Label} sends your recordings to ${CLOUD_SPEECH_PROVIDER_NAMES[held.Provider]}.`
         : `${environmentState().Label} can't send audio to ${CLOUD_SPEECH_PROVIDER_NAMES[held.Provider]}. Choose another destination.`;
+    if (unasked())
+      return `Where your speech is turned into text. Your first dictation uses ${environmentState().Label}, so audio stays on this computer.`;
     return supported()
       ? `Where your speech is turned into text. ${environmentState().Label} transcribes it with a model on that machine; audio goes nowhere else.`
       : `${environmentState().Label} can't transcribe audio on this platform.`;
