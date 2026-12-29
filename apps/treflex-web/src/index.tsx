@@ -176,6 +176,7 @@ import { typingElsewhereImpl } from "./Infrastructure/terminalFocus";
 import { rememberedTerminalImpl, rememberTerminalImpl } from "./Infrastructure/terminalMemory";
 import { sourceControlImplementations } from "./Infrastructure/sourceControlImpl";
 import {
+  issueTrackers,
   sourceControlSettingsImplementations,
   windowReturn,
 } from "./Infrastructure/sourceControlSettingsImpl";
@@ -352,6 +353,7 @@ for (const settingsImpl of sourceControlSettingsImplementations) {
   runtime.registerImplementation(settingsImpl);
 }
 runtime.registerResourceType("windowReturn", windowReturn);
+runtime.registerResourceType("issueTrackers", issueTrackers);
 for (const toolsImpl of toolsSettingsImplementations) {
   runtime.registerImplementation(toolsImpl);
 }

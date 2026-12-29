@@ -32,13 +32,16 @@ import ThreadSession from "./ThreadSession";
 import {
   attemptOf,
   attemptsByRoot,
+  endsWithOwnMessage,
   entryFacts,
   type IEntryFacts,
   type ILatestRun,
   type ILayoutRow,
   layoutResponse,
+  mayEndWithOwnMessage,
   repeatsAnswer,
   sameFacts,
+  startsWithOwnMessage,
 } from "./timelineLayout";
 import {
   CompactingRow,
@@ -95,6 +98,9 @@ const knownSize = (dimensions: IViewedImage["dimensions"]) =>
 // re-runs only when a row in this response arrives, starts or settles.
 export function TimelineResponse(props: {
   ids: readonly string[];
+  /** The rows of the responses above and below. */
+  above: readonly string[];
+  below: readonly string[];
   latest: boolean;
   agentRequests: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
@@ -110,28 +116,26 @@ export function TimelineResponse(props: {
   const owner = getOwner();
   const byRoot = createMemo(() => attemptsByRoot(threadState()));
   const facts = new Map<string, Accessor<IEntryFacts | null>>();
+  const readFacts = (id: string, responseIds: readonly string[]) => {
+    const itemAt = (held: string) => timelineItem(threadState(), held);
+    const item = itemAt(id);
+    return item === undefined ||
+      !isRowVisible(threadState(), id) ||
+      repeatsAnswer(item, itemAt, responseIds, () => threadState().Timeline)
+      ? null
+      : entryFacts(
+          item,
+          attemptOf(threadState(), byRoot(), item),
+          item.type === "checkpoint" &&
+            item.runId !== null &&
+            threadTurnRepositories().has(item.runId),
+        );
+  };
   const factsOf = (id: string) => {
     let held = facts.get(id);
     if (held === undefined) {
       held = runWithOwner(owner, () =>
-        createMemo(
-          () => {
-            const itemAt = (held: string) => timelineItem(threadState(), held);
-            const item = itemAt(id);
-            return item === undefined ||
-              !isRowVisible(threadState(), id) ||
-              repeatsAnswer(item, itemAt, props.ids, () => threadState().Timeline)
-              ? null
-              : entryFacts(
-                  item,
-                  attemptOf(threadState(), byRoot(), item),
-                  item.type === "checkpoint" &&
-                    item.runId !== null &&
-                    threadTurnRepositories().has(item.runId),
-                );
-          },
-          { equals: sameFacts },
-        ),
+        createMemo(() => readFacts(id, props.ids), { equals: sameFacts }),
       )!;
       facts.set(id, held);
     }
@@ -173,6 +177,27 @@ export function TimelineResponse(props: {
     const held = environmentToolCallVisibility();
     return held === "zen" && sessionState().Find !== undefined ? "hideAll" : held;
   });
+  const rowsAbove = createMemo(() => props.above);
+  const ownBelow = createMemo(() => startsWithOwnMessage(threadState(), props.below, props.hidden));
+  const expanded = (key: string) => sessionState().ExpandedRows[key] === true;
+  const ownAbove = createMemo(() => {
+    const above = rowsAbove();
+    if (!mayEndWithOwnMessage(threadState(), above)) return false;
+    const run = latestRun();
+    return endsWithOwnMessage({
+      Entries: above.flatMap((id) => readFacts(id, above) ?? []),
+      Hidden: props.hidden,
+      Latest: false,
+      LatestRun: run === null ? null : { ...run, TurnEnded: false },
+      Working: working(),
+      Runless: false,
+      Expanded: expanded,
+      Visibility: visibility(),
+      AgentRequests: props.agentRequests,
+      OwnAbove: false,
+      OwnBelow: false,
+    });
+  });
   const layout = createMemo(() =>
     layoutResponse({
       Entries: ids().flatMap((id) => factsOf(id) ?? []),
@@ -181,9 +206,11 @@ export function TimelineResponse(props: {
       LatestRun: latestRun(),
       Working: working() || runless(),
       Runless: runless(),
-      Expanded: (key) => sessionState().ExpandedRows[key] === true,
+      Expanded: expanded,
       Visibility: visibility(),
       AgentRequests: props.agentRequests,
+      OwnAbove: ownAbove(),
+      OwnBelow: ownBelow(),
     }),
   );
   const rows = createMemo(() => new Map(layout().map((row) => [row.Key, row])));
@@ -205,6 +232,8 @@ function LayoutRow(props: { row: () => ILayoutRow | undefined }) {
             meta={row().Meta}
             files={row().Files}
             continuesSteer={row().ContinuesSteer}
+            joinsAbove={row().JoinsAbove}
+            joinsBelow={row().JoinsBelow}
           />
         )}
       </Match>

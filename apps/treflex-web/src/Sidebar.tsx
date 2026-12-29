@@ -49,7 +49,13 @@ import {
   useNavigation,
 } from "./navigation";
 import { SETTLED_PAGE } from "./olderSettled";
-import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
+import {
+  findForMatch,
+  groupResults,
+  type ISearchResult,
+  rankMessages,
+  searchThreads,
+} from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
 import { DraftCard, DraftMenu } from "./DraftCard";
 import { draftCards } from "./Drafts";
@@ -632,10 +638,11 @@ const SidebarBody = () => {
     setQuery("");
     setHighlightId(null);
   };
-  const chooseResult = (threadId: string) => {
+  const chooseResult = ({ Thread, Match }: ISearchResult) => {
+    const find = Match === null ? undefined : findForMatch(Match, messageSearch.query());
     clearSearch();
-    setPicked({ Ids: new Set(), Anchor: threadId });
-    navigation.goToThread(threadId);
+    setPicked({ Ids: new Set(), Anchor: Thread.id });
+    navigation.goToThread(Thread.id, undefined, find);
   };
   const onSearchKey = (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
@@ -656,7 +663,7 @@ const SidebarBody = () => {
     } else if (event.key === "Enter") {
       event.preventDefault();
       const result = results()[highlightIndex()];
-      if (result !== undefined) chooseResult(result.Thread.id);
+      if (result !== undefined) chooseResult(result);
     }
   };
   // A provider icon only tells threads apart once more than one provider is in use.
@@ -717,7 +724,7 @@ const SidebarBody = () => {
             query: messageSearch.query(),
             highlighted: results()[highlightIndex()]?.Thread.id === thread.id,
             id: searchResultId(thread.id),
-            onSelect: () => chooseResult(thread.id),
+            onSelect: () => chooseResult(search),
             onHover: () => setHighlightId(thread.id),
           }
         }

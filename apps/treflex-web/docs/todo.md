@@ -85,7 +85,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
 - **Voice input.** Testing the transcription model in use from the list of models, and trying the cloud services with a real key.
-- **Chat and timeline.** In Find in thread: opening a message result with find on it. Messages sent back to back drawn as one group, as in stock. Issue links in a message opening in the side panel.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Guest links.** Not tried with a real link, which needs a T3 Connect tunnel: making and copying one, a guest joining, and sending or dismissing a guest's message and its files. Only the server's refusal was tried live.

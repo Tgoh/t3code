@@ -61,6 +61,7 @@ import {
 import {
   COMPOSER_SELECTOR,
   CONFIRM_UNPIN_EVENT,
+  FIND_SELECTOR,
   type IComposerCommands,
   type INavigation,
   type IPaletteView,
@@ -146,6 +147,7 @@ import { visibleThreadId } from "./checkout";
 import { confirmThreadUnpin, openView } from "./Settings";
 import { setAppearanceMode, setPreferences, sidebarLayout } from "./Preferences";
 import { toggleThemeEditor } from "./ThemeEditor";
+import type { IResultFind } from "./threadSearch";
 import { APPEARANCE_MODES } from "./themePaletteItems";
 import { toastManager } from "./ui/toastStore";
 import {
@@ -155,6 +157,7 @@ import {
   currentProjectId,
   keybindings as keybindingsSelector,
   newThread,
+  openSearchResult,
   panelShortcuts,
   regenerateTitles,
   selectThread,
@@ -388,10 +391,20 @@ const EnvironmentViewBody = () => {
     else if (sidebar.collapsed()) sidebar.toggle();
     nextFrame(() => document.querySelector<HTMLInputElement>(SEARCH_SELECTOR)?.focus());
   };
-  const goToThread = (threadId: string, searchQuery?: string) => {
+  const goToThread = (threadId: string, searchQuery?: string, find?: IResultFind) => {
     sidebar.choseThread();
-    void dispatch(selectThread, environment, threadId, searchQuery);
-    focusComposer();
+    if (find === undefined) {
+      void dispatch(selectThread, environment, threadId, searchQuery);
+      focusComposer();
+      return;
+    }
+    void dispatch(openSearchResult, environment, threadId, find, searchQuery);
+    nextFrame(() => {
+      const field = document.querySelector<HTMLInputElement>(FIND_SELECTOR);
+      if (field === null) return focusComposer();
+      field.focus({ preventScroll: true });
+      field.select();
+    });
   };
   const projectIds = () => environmentActiveProjects().map((project) => project.id);
   const newThreadHere = () => {

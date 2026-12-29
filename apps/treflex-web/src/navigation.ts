@@ -4,6 +4,7 @@ import { type Accessor, createContext, flush, useContext } from "solid-js";
 
 import type { IShortcutContext } from "./keybindings";
 import type { ILetterKeys } from "./shortcuts";
+import type { IResultFind } from "./threadSearch";
 
 export type IPaletteView =
   | "root"
@@ -21,9 +22,10 @@ export interface INavigation {
   setPalette: (view: IPaletteView | null) => void;
   /**
    * Selects a thread and, outside the sheet layout, puts the caret in its composer.
-   * `searchQuery` is the palette query that picked it.
+   * `searchQuery` is the palette query that picked it. With `find`, find in thread opens on the
+   * match and takes the caret instead, in every layout.
    */
-  goToThread: (threadId: string, searchQuery?: string) => void;
+  goToThread: (threadId: string, searchQuery?: string, find?: IResultFind) => void;
   focusComposer: () => void;
   focusSearch: () => void;
   /** Starts renaming the selected thread in the sidebar, and says whether there was one. */
@@ -149,6 +151,7 @@ function markSetting(row: HTMLElement): void {
 
 export const COMPOSER_SELECTOR = "main .composer-lane [data-composer-editor]";
 export const SEARCH_SELECTOR = "[data-sidebar] input[type=search]";
+export const FIND_SELECTOR = "main [data-thread-find]";
 
 /** Asks the app to open this thread. */
 export const OPEN_THREAD_EVENT = "treflex:open-thread";

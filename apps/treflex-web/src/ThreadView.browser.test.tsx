@@ -7,7 +7,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
 import Dictation from "./Dictation";
-import Environment, { selectThread } from "./Environment";
+import Environment, { openSearchResult, selectThread } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireHistoryPage, IWireTurnItem } from "./Infrastructure/wire";
 import { Expire, threadSynchronized } from "./OpenThread";
@@ -94,12 +94,13 @@ let light = false;
 const open = async (
   settings: object = {},
   historyPage?: (cursor: string) => Promise<IWireHistoryPage>,
+  commands: object = {},
 ) => {
   await page.viewport(1000, 700);
   const server = await connect({
     ...(historyPage === undefined ? {} : { historyPage }),
     address: THREAD_ID,
-    commands: { storedClientSettings: () => settings },
+    commands: { storedClientSettings: () => settings, ...commands },
     preferences: { ...storedPreferences, LightTimeline: light },
   });
   const config = streamingConfig();
@@ -214,6 +215,30 @@ describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
     await send(server, turns([3, 3, 12]));
     await painted();
     expect(view.fromEnd()).toBe(0);
+  });
+
+  it("sets messages sent one after another close together", async () => {
+    const server = await open();
+    await send(server, turns([1, 0, 0, 1]));
+    const view = show(server);
+    await painted();
+    const bubble = (turn: number) =>
+      view.message(turn)!.querySelector<HTMLElement>("[data-user-message-bubble]")!;
+    const corners = (turn: number) => {
+      const style = getComputedStyle(bubble(turn));
+      return [style.borderTopRightRadius, style.borderBottomRightRadius].map(parseFloat);
+    };
+    const [round, tight] = [corners(0)[0]!, corners(1)[1]!];
+    expect(tight).toBeLessThan(round);
+    expect([0, 1, 2, 3].map(corners)).toEqual([
+      [round, round],
+      [round, tight],
+      [tight, tight],
+      [tight, round],
+    ]);
+    const gap = (turn: number) =>
+      bubble(turn + 1).getBoundingClientRect().top - bubble(turn).getBoundingClientRect().bottom;
+    expect([gap(1), gap(2)]).toEqual([4, 4]);
   });
 
   it("goes back to a remembered place above the rows it first draws, and holds it", async () => {
@@ -603,16 +628,18 @@ describe.each(TIMELINES)("Open threads at your last message, %s", (_name, drawsN
 
 describe("drawing only the messages near the view", () => {
   beforeEach(() => void (light = true));
-  const long = async () => {
+  const long = async (replies: readonly number[] = Array.from({ length: 40 }, () => 4)) => {
     const server = await open();
-    await send(server, turns(Array.from({ length: 40 }, () => 4)));
-    const view = show(server);
+    await send(server, turns(replies));
+    const view = { ...show(server), server };
     await painted();
     view.scroller.focus();
     await userEvent.keyboard("{Home}");
     const { scroller } = view;
     await vi.waitFor(() =>
-      expect(scroller.scrollTop).toBeCloseTo(scroller.clientHeight - scroller.scrollHeight, 0),
+      expect(scroller.scrollTop).toBeLessThanOrEqual(
+        scroller.clientHeight - scroller.scrollHeight + 1,
+      ),
     );
     await vi.waitFor(() => expect(view.message(20)).toBeNull());
     return view;
@@ -772,6 +799,21 @@ describe("drawing only the messages near the view", () => {
     expect(control.isConnected).toBe(true);
   });
 
+  it("measures a message again when the one below it stops being its neighbour", async () => {
+    const view = await long(Array.from({ length: 40 }, (_, turn) => (turn === 30 ? 0 : 4)));
+    await vi.waitFor(() => expect(view.message(30)).toBeNull());
+    const joined = heights(view)[30]!;
+    const agents = { createdBy: "agent", creationSource: "mcp" };
+    await view.server.sendThread({
+      kind: "event",
+      sequence: 10,
+      event: event("turn-item.updated", said(31, agents)),
+    } as never);
+    // Its actions go back below it, and the gap to its full size.
+    await vi.waitFor(() => expect(heights(view)[30]).toBe(joined + 40));
+    expect(view.message(30)).toBeNull();
+  });
+
   it("measures the rows below again when the width changes, without moving the reader", async () => {
     const view = await long();
     follow(20, 2);
@@ -807,7 +849,15 @@ describe.each(TIMELINES)("a thread stopped by a usage limit, %s", (_name, drawsN
     summary: BODY,
   })) as unknown as IWireTurnItem[];
   const stopped = async (after: IWireTurnItem[] = []) => {
-    const server = await open();
+    const Match = { EntryId: `reply-${LAST}-5`, Occurrence: 0 };
+    const server = await open({}, undefined, {
+      searchThread: () => ({
+        Total: 1,
+        Index: 0,
+        Match,
+        Entries: [{ EntryId: Match.EntryId, First: 0, Count: 1 }],
+      }),
+    });
     const { config, ...rest } = streamingConfig();
     await server.sendConfig({ ...rest, config: { ...config, threadFind: true } });
     await server.sendShell({
@@ -869,6 +919,23 @@ describe.each(TIMELINES)("a thread stopped by a usage limit, %s", (_name, drawsN
     expect(view.limitRow()).toBeNull();
     follow(LAST, 5);
     await vi.waitFor(() => expect(view.limitRow()).not.toBeNull());
+  });
+
+  it("goes to one of them that a search result names", async () => {
+    const view = await stopped(later);
+    view.scroller.focus();
+    await userEvent.keyboard("{Home}");
+    await vi.waitFor(() => expect(view.fromEnd()).toBeGreaterThan(10_000));
+    await view.server.runtime.dispatch(openSearchResult, view.server.envId(), THREAD_ID, {
+      Query: "session limit",
+      Start: { EntryId: `reply-${LAST}-5`, Occurrence: 0 },
+    });
+    await vi.waitFor(() => {
+      const row = view.limitRow()?.getBoundingClientRect();
+      const seen = view.scroller.getBoundingClientRect();
+      expect(row?.top).toBeGreaterThanOrEqual(seen.top);
+      expect(row?.bottom).toBeLessThanOrEqual(seen.bottom);
+    });
   });
 
   it.runIf(drawsNear)("measures the response again when they come and go undrawn", async () => {

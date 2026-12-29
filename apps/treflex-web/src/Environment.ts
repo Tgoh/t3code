@@ -102,6 +102,7 @@ import { followDefaultTheme, followPublishedThemes } from "./ThemeLibrary";
 import { SETTLED_PAGE } from "./olderSettled";
 import {
   closeFilteredNotifications,
+  colorScheme,
   fillSettled,
   followDevice,
   setPreferences,
@@ -208,8 +209,9 @@ import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
-import { dropFind } from "./threadFind";
+import { canFind, dropFind, openFindOn, showSought } from "./threadFind";
 import { loadPlace } from "./threadJump";
+import type { IResultFind } from "./threadSearch";
 import type { IThreadGroup } from "./threadGroups";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
@@ -1098,6 +1100,20 @@ export const selectThread = action(function* selectThread(
     const options = searchQuery ? { Opened: true, SearchQuery: searchQuery } : { Opened: true };
     yield* handOff(visitShown(draft.Replica.Shell, options));
   }
+});
+
+/** Opens a thread at the message a search found, with find in thread on the match. */
+export const openSearchResult = action(function* openSearchResult(
+  draft: IEnvironment,
+  threadId: string,
+  find: IResultFind,
+  searchQuery?: string,
+): ActionGenerator {
+  const session = yield* sessionOf(draft, threadId);
+  // The match is where it opens, not where the reader left it.
+  if (yield* select(canFind, session)) session.Scroll = null;
+  yield* selectThread(draft, threadId, searchQuery);
+  yield* openFindOn(session, yield* select(colorScheme, draft), find);
 });
 
 function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
@@ -2000,7 +2016,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Thread/Synchronized"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* handOff(loadPlace(session));
+    if (session === undefined) return;
+    yield* handOff(loadPlace(session));
+    yield* showSought(session);
   },
   *"Thread/WorkArrived"(draft) {
     yield* handOff(followPanels(draft));

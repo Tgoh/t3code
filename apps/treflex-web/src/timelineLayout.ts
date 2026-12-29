@@ -60,8 +60,8 @@ export interface IEntryFacts {
   Child: string | null;
   /** A steer the provider hasn't placed in the transcript yet. */
   PendingSteer: boolean;
-  /** A steer from the person using this client, not a guest, an agent or an automation. */
-  OwnSteer: boolean;
+  /** A message from the person using this client, not a guest, an agent or an automation. */
+  Own: boolean;
   /** A subagent's provider turn, which with its run decides the subagents it groups with. */
   Turn: string | null;
   /** A tool call the Tool calls in chat setting can hide, and whether it succeeded. */
@@ -269,7 +269,7 @@ export function entryFacts(
       item.type === "subagent" && (item.status === "failed" || item.status === "waiting"),
     Child: item.type === "subagent" ? item.childThreadId : null,
     PendingSteer: item.type === "user_message" && isSteer(item) && item.status === "pending",
-    OwnSteer: item.type === "user_message" && isSteer(item) && attribution(fromItem(item)) === null,
+    Own: item.type === "user_message" && attribution(fromItem(item)) === null,
     Turn: item.type === "subagent" ? item.providerTurnId : null,
     AttemptId: attempt?.Id ?? null,
     Superseded: attempt?.Status === "superseded",
@@ -383,6 +383,9 @@ export interface IResponseInput {
   Visibility: ToolCallVisibility;
   /** Child threads waiting on the user, whose subagents always show. */
   AgentRequests: ReadonlySet<string>;
+  /** Whether the response above ends, and the one below starts, with the person's own message. */
+  OwnAbove: boolean;
+  OwnBelow: boolean;
 }
 
 /** The "Show N more" under a run's first `INLINE_AGENT_LIMIT` subagents. */
@@ -404,6 +407,9 @@ export type ILayoutRow =
       Files?: string;
       /** The row above is one of the person's steers too, so this one leaves its label out. */
       ContinuesSteer?: true;
+      /** Another of the person's messages sits right above, or right below. */
+      JoinsAbove?: true;
+      JoinsBelow?: true;
     }
   | { Kind: "single"; Key: string; Id: string }
   | { Kind: "group"; Key: string; Ids: string[]; Expanded: boolean; At: string }
@@ -1158,19 +1164,78 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   if (headerIndex >= entries.length) pushPendingFold();
   for (const steer of pendingSteers)
     push({ Kind: "item", Key: steer.Id, Id: steer.Id, Meta: false }, steer.RunId, "message");
-  return labelFirstSteers(placeMeta(rows, rowRuns), shown);
+  return joinOwnMessages(placeMeta(rows, rowRuns), shown, input);
 }
 
-// Follows continuesSteer in deriveMessagesTimelineRows.
-function labelFirstSteers(rows: ILayoutRow[], entries: ReadonlyArray<IEntryFacts>): ILayoutRow[] {
-  const steers = new Set(entries.flatMap((entry) => (entry.OwnSteer ? [entry.Id] : [])));
-  if (steers.size < 2) return rows;
-  const isOwnSteer = (row: ILayoutRow | undefined) => row?.Kind === "item" && steers.has(row.Id);
-  return rows.map((row, index) =>
-    row.Kind === "item" && isOwnSteer(row) && isOwnSteer(rows[index - 1])
-      ? { ...row, ContinuesSteer: true }
-      : row,
-  );
+// Follows groupedWithNext, groupedWithPrevious and continuesSteer in deriveMessagesTimelineRows.
+function joinOwnMessages(
+  rows: ILayoutRow[],
+  entries: ReadonlyArray<IEntryFacts>,
+  { OwnAbove, OwnBelow }: IResponseInput,
+): ILayoutRow[] {
+  const own = new Map(entries.flatMap((entry) => (entry.Own ? [[entry.Id, entry.Kind]] : [])));
+  const kindOf = (row: ILayoutRow | undefined) =>
+    row?.Kind === "item" ? own.get(row.Id) : undefined;
+  return rows.map((row, index) => {
+    const kind = kindOf(row);
+    if (row.Kind !== "item" || kind === undefined) return row;
+    const above = kindOf(rows[index - 1]);
+    const joinsAbove = index === 0 ? OwnAbove : above !== undefined;
+    const joinsBelow = index === rows.length - 1 ? OwnBelow : kindOf(rows[index + 1]) !== undefined;
+    return {
+      ...row,
+      ...(kind === "steer" && above === "steer" ? { ContinuesSteer: true } : {}),
+      ...(joinsAbove ? { JoinsAbove: true } : {}),
+      ...(joinsBelow ? { JoinsBelow: true } : {}),
+    };
+  });
+}
+
+/** Whether a response's first row is the person's own message. */
+export function startsWithOwnMessage(
+  draft: IOpenThread,
+  ids: readonly string[],
+  hidden: ReadonlySet<string>,
+): boolean {
+  for (const id of ids) {
+    const item = timelineItem(draft, id);
+    if (item === undefined || hidden.has(id) || !isRowVisible(draft, id)) continue;
+    if (
+      repeatsAnswer(
+        item,
+        (held) => timelineItem(draft, held),
+        ids,
+        () => draft.Timeline,
+      )
+    )
+      continue;
+    const facts = entryFacts(item);
+    if (facts !== null) return facts.Own && !(facts.Compaction && facts.RunId !== null);
+  }
+  return false;
+}
+
+/**
+ * Whether a response can end with the person's own message: none of its replies comes after the last
+ * one. What the work after that message shows as takes the response's whole layout to know.
+ */
+export function mayEndWithOwnMessage(draft: IOpenThread, ids: readonly string[]): boolean {
+  for (let index = ids.length - 1; index >= 0; index -= 1) {
+    const item = timelineItem(draft, ids[index]!);
+    if (item === undefined || !isRowVisible(draft, item.id)) continue;
+    if (item.type === "user_message") return true;
+    if (
+      item.type === "assistant_message" &&
+      !turnItemIsWithdrawnReply(item as unknown as OrchestrationV2TurnItem)
+    )
+      return false;
+  }
+  return false;
+}
+
+export function endsWithOwnMessage(input: IResponseInput): boolean {
+  const last = layoutResponse(input).at(-1);
+  return last?.Kind === "item" && input.Entries.some((entry) => entry.Id === last.Id && entry.Own);
 }
 
 function isTerminal(entries: ReadonlyArray<IEntryFacts>, index: number): boolean {
@@ -1221,6 +1286,21 @@ function placeMeta(rows: ILayoutRow[], runs: ReadonlyArray<IRowRun>): ILayoutRow
     if (meta !== undefined) result.push(meta);
   }
   return result;
+}
+
+const NO_ROWS: readonly string[] = [];
+
+/** The rows of the responses above and below each one. */
+export function responseNeighbours(
+  held: IResponseSegments,
+): ReadonlyMap<string, { Above: readonly string[]; Below: readonly string[] }> {
+  const rowsAt = (index: number) => held.Segments[held.Starts[index] ?? ""] ?? NO_ROWS;
+  return new Map(
+    held.Starts.map((start, index) => [
+      start,
+      { Above: rowsAt(index - 1), Below: rowsAt(index + 1) },
+    ]),
+  );
 }
 
 export interface IResponseSegments {

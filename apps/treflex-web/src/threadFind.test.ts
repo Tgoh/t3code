@@ -1,7 +1,7 @@
 import { fireTimer, settled } from "treflex";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { selectThread } from "./Environment";
+import { openSearchResult, selectThread } from "./Environment";
 import { loadTowards } from "./HistoryWindow";
 import type { IThreadMatches } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
@@ -20,6 +20,7 @@ import {
   localRow,
   run,
   snapshotOf,
+  THREAD_ID,
 } from "./testing/threadFixture";
 import {
   canFind,
@@ -32,6 +33,7 @@ import {
   stepFind,
   stepWithin,
 } from "./threadFind";
+import { rememberScroll } from "./ThreadSession";
 
 const found = (more: Partial<IThreadMatches> = {}): IThreadMatches => ({
   Total: 4,
@@ -59,7 +61,7 @@ describe("stepping between matches", () => {
   });
 });
 
-const opened = async (
+const searchable = async (
   searchThread: (input: any) => IThreadMatches | Promise<IThreadMatches>,
   historyPage?: (cursor: string) => Promise<IWireHistoryPage>,
 ) => {
@@ -76,26 +78,34 @@ const opened = async (
   });
   const snapshot = configSnapshot([replayProvider()]);
   await server.sendConfig({ ...snapshot, config: { ...snapshot.config, threadFind: true } });
-  await server.open();
   const reply = assistantItem("a", "run-1", 1, "one two");
-  await server.sendThread({
-    ...snapshotOf(
-      {
-        ...emptyProjection(),
-        runs: [run("run-1", 1)],
-        turnItems: [reply],
-        visibleTurnItems: [localRow(reply, 0)],
-      },
-      1,
-    ),
-    ...(historyPage === undefined ? {} : { historyCursor: "older", hasMoreHistory: true }),
-  });
+  const sendMessages = () =>
+    server.sendThread({
+      ...snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: [run("run-1", 1)],
+          turnItems: [reply],
+          visibleTurnItems: [localRow(reply, 0)],
+        },
+        1,
+      ),
+      ...(historyPage === undefined ? {} : { historyCursor: "older", hasMoreHistory: true }),
+    });
+  return { server, asked, sendMessages, find: () => server.session().Find };
+};
+
+const opened = async (...input: Parameters<typeof searchable>) => {
+  const held = await searchable(...input);
+  const { server } = held;
+  await server.open();
+  await held.sendMessages();
   await server.runtime.dispatch(openFind, server.session(), "light");
   const search = async (query: string) => {
     await server.runtime.dispatch(setFindQuery, server.session(), query, null);
     await settled();
   };
-  return { server, asked, search, find: () => server.session().Find };
+  return { ...held, search };
 };
 
 describe("find in thread", () => {
@@ -261,6 +271,61 @@ describe("find in thread", () => {
     await server.runtime.dispatch(stepFind, server.session(), 1);
     await settled();
     expect(find()).toMatchObject({ Failed: true, Landed: 0, Found: { Total: 4 } });
+    failing = false;
+    await server.runtime.dispatch(retryFind, server.session());
+    await settled();
+    expect(find()).toMatchObject({ Failed: false, Landed: 1 });
+  });
+
+  const result = {
+    Query: "two",
+    Start: { EntryId: "far", Occurrence: 0, Near: { Before: "one ", After: "" } },
+  };
+  const openResult = async (server: ITestServer) => {
+    await server.runtime.dispatch(openSearchResult, server.environment(), THREAD_ID, result);
+    await settled();
+  };
+
+  it("opens a message result on its match, once the thread is in and loaded back to it", async () => {
+    const { server, asked, sendMessages, find } = await searchable(far, async () =>
+      pageOf("far", null),
+    );
+    await openResult(server);
+    expect(asked).toMatchObject([{ Query: "two", Start: result.Start, Offset: 0 }]);
+    expect(find()).toMatchObject({ Query: "two", Landed: 0, Found: { Index: 0 } });
+
+    await sendMessages();
+    await server.sendThread({ kind: "synchronized" });
+    await settled();
+    expect(server.thread().Timeline).toEqual(["far", "a"]);
+    expect(find()).toMatchObject({ Landed: 1, Sought: false });
+  });
+
+  it("opens a message result in the open thread, over the query find holds", async () => {
+    const { server, asked, search, find } = await opened(far, async () => pageOf("far", null));
+    await search("one");
+    await server.runtime.dispatch(rememberScroll, server.session(), {
+      RowId: "a",
+      EntryId: "a",
+      Offset: 0,
+    });
+    await openResult(server);
+    expect(asked[1]).toMatchObject({ Query: "two", Start: result.Start });
+    expect(find()).toMatchObject({ Query: "two", Landed: 1 });
+    expect(server.session().Scroll).toBeNull();
+  });
+
+  it("retries a message result's search to its match, loaded or not", async () => {
+    let failing = true;
+    const { server, find } = await opened(
+      () => {
+        if (failing) throw serverFailure("down");
+        return far();
+      },
+      async () => pageOf("far", null),
+    );
+    await openResult(server);
+    expect(find()).toMatchObject({ Failed: true, Found: null });
     failing = false;
     await server.runtime.dispatch(retryFind, server.session());
     await settled();

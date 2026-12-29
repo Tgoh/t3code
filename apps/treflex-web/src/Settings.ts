@@ -52,6 +52,7 @@ import {
   stepBackEffect,
   writeAddressEffect,
 } from "./Infrastructure/address";
+import type { IIssueReference } from "./Infrastructure/issues";
 import { acceptAgentSignInEffect } from "./Infrastructure/providerSetup";
 import {
   checkProvidersEffect,
@@ -221,6 +222,18 @@ function* placeIssues(
   yield* handOff(openIssues(page, draft.Replica.Config !== null));
   return { Kind: "issues", Selected: selectedIssue(page) };
 }
+
+/** Opens the Issues page on an issue, for a link clicked on a page that can't show one. */
+export const openIssueOnPage = action(function* openIssueOnPage(
+  draft: IEnvironment,
+  reference: IIssueReference,
+  url: string | null,
+  displayKey: string,
+): ActionGenerator {
+  draft.Local.IssuesPage ??= yield* restoredIssues(draft.EnvironmentId);
+  yield* placePageIssue(draft.Local.IssuesPage.Panel, reference, url, displayKey);
+  yield* openView(draft, { Kind: "issues", Selected: reference });
+});
 
 /** Whether the server can list issues, or null until its config is read. */
 export function* issuesOn(draft: IEnvironment): SelectorGenerator<boolean | null> {

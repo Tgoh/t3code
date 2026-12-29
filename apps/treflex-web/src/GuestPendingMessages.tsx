@@ -84,7 +84,7 @@ function GuestMessage(props: {
                 <UserAttachment
                   environmentId={threadState().EnvironmentId}
                   file={file() as unknown as IWireAttachment}
-                  grouped
+                  joinsBelow
                 />
               )}
             </For>

@@ -24,8 +24,9 @@ import {
 } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
 import { ServerError } from "./Infrastructure/serverError";
-import type { IOpenThread } from "./OpenThread";
+import { type IOpenThread, threadSynchronized } from "./OpenThread";
 import { findRowId, loadBackTo, openFolds } from "./threadJump";
+import type { IResultFind } from "./threadSearch";
 import type { IThreadSession } from "./ThreadSession";
 
 // Follows useThreadFind.ts and threadFindStore.ts in apps/web/src/components/chat.
@@ -43,6 +44,8 @@ export interface IThreadFind {
   /** Where the search on its way starts, and how many matches on from there it goes. */
   Start: IFindStart | null;
   Offset: number;
+  /** The query came from a search result whose match has yet to be shown, loaded or not. */
+  Sought: boolean;
   /** Counts the matches the reader's own searches and steps landed on, each to be scrolled to. */
   Landed: number;
   /** The thread's sequence when it was last searched. */
@@ -106,10 +109,29 @@ export const openFind = action(function* openFind(
     Failed: false,
     Start: null,
     Offset: 0,
+    Sought: false,
     Landed: 0,
     Sequence: 0,
   };
   yield* startTimer(Refresh, draft, { everyMs: REFRESH_MS });
+});
+
+/** Opens find on the match a search result came from, in place of any query it holds. */
+export const openFindOn = action(function* openFindOn(
+  draft: IThreadSession,
+  theme: IColorScheme,
+  { Query, Start }: IResultFind,
+): ActionGenerator {
+  yield* openFind(draft, theme);
+  if (draft.Find === undefined) return;
+  yield* newQuery(draft, draft.Find, Query, Start);
+  draft.Find.Sought = true;
+  yield* handOff(searchFind(draft, "step"));
+});
+
+/** Shows a search result's match that was found before the thread's own messages were in. */
+export const showSought = action(function* showSought(draft: IThreadSession): ActionGenerator {
+  if (draft.Find?.Sought === true) yield* land(draft, true);
 });
 
 /** Stops the messages on their way for the match before. */
@@ -128,6 +150,21 @@ export const closeFind = action(function* closeFind(draft: IThreadSession): Acti
   yield* stopTimer(Refresh, draft);
 });
 
+function* newQuery(
+  draft: IThreadSession,
+  find: IThreadFind,
+  query: string,
+  start: IFindStart | null,
+): ActionGenerator {
+  yield* stopLoading(draft, (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]);
+  find.Query = query;
+  find.Found = null;
+  find.Failed = false;
+  find.Start = start;
+  find.Offset = 0;
+  find.Sought = false;
+}
+
 /** `start` is what's on screen, so the first match is the next one down from there. */
 export const setFindQuery = action(function* setFindQuery(
   draft: IThreadSession,
@@ -135,16 +172,16 @@ export const setFindQuery = action(function* setFindQuery(
   start: IFindStart | null,
 ): ActionGenerator {
   if (draft.Find === undefined) return;
-  yield* stopLoading(draft, (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]);
-  Object.assign(draft.Find, { Query: query, Found: null, Failed: false, Start: start, Offset: 0 });
+  yield* newQuery(draft, draft.Find, query, start);
   yield* handOff(searchFind(draft, "typing", DEBOUNCE_MS));
 });
 
 export const retryFind = action(function* retryFind(draft: IThreadSession): ActionGenerator {
-  if (draft.Find === undefined) return;
-  draft.Find.Failed = false;
-  if (draft.Find.Found !== null) yield* handOff(loadMatch(draft));
-  else yield* handOff(searchFind(draft, draft.Find.Offset === 0 ? "typing" : "step"));
+  const find = draft.Find;
+  if (find === undefined) return;
+  find.Failed = false;
+  if (find.Found !== null) yield* handOff(loadMatch(draft));
+  else yield* handOff(searchFind(draft, find.Offset === 0 && !find.Sought ? "typing" : "step"));
 });
 
 export const stepFind = action(function* stepFind(
@@ -186,6 +223,8 @@ function* land(draft: IThreadSession, loads: boolean): ActionGenerator {
   }
   openFolds(draft, thread, match.EntryId);
   find.Landed += 1;
+  // The server's own messages can still replace the device's copy, match and all.
+  if (yield* select(threadSynchronized, thread)) find.Sought = false;
 }
 
 /** Loads earlier messages back to the match, then shows it. */

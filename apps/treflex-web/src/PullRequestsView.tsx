@@ -17,6 +17,8 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment, { activeProjects } from "./Environment";
 import { ArrowDownUp, Plug2, Search } from "./icons";
+import type { IPullRequestReference } from "./Infrastructure/pullRequests";
+import { IssueOpener } from "./issueLinks";
 import { previewReference } from "./LinkedPullRequests";
 import { OptionMenu } from "./ListFilters";
 import { ListSearchField } from "./ListSearchField";
@@ -51,7 +53,7 @@ import PullRequestsPage, {
 } from "./PullRequestsPage";
 import { PULL_REQUEST_TABS } from "./RightPanelTabs";
 import { createRowSweep } from "./rowSweep";
-import { openView } from "./Settings";
+import { openIssueOnPage, openView } from "./Settings";
 import Shell, { sidebarThreads } from "./Shell";
 import { createShiftHeld } from "./shiftHeld";
 import { SidebarToggle } from "./Sidebar";
@@ -453,31 +455,38 @@ function ListColumn() {
 }
 
 function PageBody(): JSX.Element {
+  const environment = useProvider(Environment);
   const page = useProvider(PullRequestsPage);
   const pageState = useEntity(page);
   const dispatch = useDispatch();
   const peeks = useProvider(PullRequestPeeks, () =>
     untrack(() => getDefaultPullRequestPeeks(pageState().EnvironmentId)),
   );
+  const openPull = (reference: IPullRequestReference, url: string | null) =>
+    void dispatch(openPagePull, pageState().Panel, { ...reference }, url);
   return (
     <Threadless value={true}>
-      <PullRequestOpener
-        value={(reference, url) =>
-          void dispatch(openPagePull, pageState().Panel, { ...reference }, url)
-        }
-      >
-        <PullRequestPeeks value={peeks}>
-          <PagePanelFrame
-            panel={pageState().Panel}
-            label="Pull request"
-            info={PULL_REQUEST_TABS}
-            list={<ListColumn />}
-          >
-            <Show when={pullOf(pageState())} keyed>
-              {(shown) => <PullRequestPanel panel={shown} />}
-            </Show>
-          </PagePanelFrame>
-        </PullRequestPeeks>
+      <PullRequestOpener value={openPull}>
+        <IssueOpener
+          value={{
+            Issue: (reference, url, displayKey) =>
+              void dispatch(openIssueOnPage, environment, reference, url, displayKey),
+            PullRequest: openPull,
+          }}
+        >
+          <PullRequestPeeks value={peeks}>
+            <PagePanelFrame
+              panel={pageState().Panel}
+              label="Pull request"
+              info={PULL_REQUEST_TABS}
+              list={<ListColumn />}
+            >
+              <Show when={pullOf(pageState())} keyed>
+                {(shown) => <PullRequestPanel panel={shown} />}
+              </Show>
+            </PagePanelFrame>
+          </PullRequestPeeks>
+        </IssueOpener>
       </PullRequestOpener>
     </Threadless>
   );

@@ -34,6 +34,7 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "followLive",
   "closeThread",
   "selectThread",
+  "openSearchResult",
   "followAddress",
   "openSideThread",
   "openThreadLink",

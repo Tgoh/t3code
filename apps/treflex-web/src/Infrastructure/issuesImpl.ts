@@ -145,7 +145,7 @@ export const issueImplementations = [
   ),
 ];
 
-const connectionStates = Stream.unwrap(
+export const connectionStates = Stream.unwrap(
   EnvironmentSupervisor.EnvironmentSupervisor.pipe(
     Effect.map((supervisor) => SubscriptionRef.changes(supervisor.state)),
   ),

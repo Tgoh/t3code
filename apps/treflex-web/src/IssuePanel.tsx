@@ -17,23 +17,12 @@ import {
 import { textDirection } from "@t3tools/shared/textDirection";
 import { formatCount } from "@t3tools/shared/usageFormat";
 import type { JSX } from "@solidjs/web";
-import {
-  createContext,
-  createMemo,
-  createSignal,
-  flush,
-  For,
-  Match,
-  Show,
-  Switch,
-  useContext,
-} from "solid-js";
+import { createMemo, createSignal, flush, For, Match, Show, Switch, useContext } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
 import { ChevronDown, CircleDot, ExternalLink, Tag, Users } from "./icons";
 import type { IIssueReference } from "./Infrastructure/issues";
-import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import {
   type IIssuePanel,
   issueComments,
@@ -44,6 +33,7 @@ import {
   setIssueSectionOpen,
 } from "./Issue";
 import { IssueComposer } from "./IssueComposer";
+import { type IIssueOpener, IssueOpener } from "./issueLinks";
 import { issueStateLook, IssueStateIcon, trackerName } from "./issueLook";
 import { IssueAssigneePicker, IssueLabelPicker } from "./IssuePickers";
 import { IssueThreadLinks } from "./IssueThreadLinks";
@@ -79,14 +69,6 @@ import { WorkflowRunsAboutItem } from "./WorkflowRunsAbout";
 
 const META = "flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground";
 const LINK = "underline-offset-2 hover:text-foreground hover:underline";
-
-interface IIssueOpener {
-  Issue: (reference: IIssueReference, url: string | null, displayKey: string) => void;
-  PullRequest: (reference: IPullRequestReference, url: string | null) => void;
-}
-
-/** Where a `Threadless` issue opens what it names. Null leaves that to its web page. */
-export const IssueOpener = createContext<IIssueOpener | null>(null);
 
 function useThreadOpener(): IIssueOpener {
   const session = useProvider(ThreadSession);
