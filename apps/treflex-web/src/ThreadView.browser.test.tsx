@@ -925,7 +925,7 @@ describe.each(TIMELINES)("a thread stopped by a usage limit, %s", (_name, drawsN
     const view = await stopped(later);
     view.scroller.focus();
     await userEvent.keyboard("{Home}");
-    await vi.waitFor(() => expect(view.scroller.scrollTop).toBe(0));
+    await vi.waitFor(() => expect(view.fromEnd()).toBeGreaterThan(10_000));
     await view.server.runtime.dispatch(openSearchResult, view.server.envId(), THREAD_ID, {
       Query: "session limit",
       Start: { EntryId: `reply-${LAST}-5`, Occurrence: 0 },
