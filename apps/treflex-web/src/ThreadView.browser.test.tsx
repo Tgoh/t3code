@@ -7,7 +7,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
 import Dictation from "./Dictation";
-import Environment, { selectThread } from "./Environment";
+import Environment, { openSearchResult, selectThread } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireHistoryPage, IWireTurnItem } from "./Infrastructure/wire";
 import { Expire, threadSynchronized } from "./OpenThread";
@@ -94,12 +94,13 @@ let light = false;
 const open = async (
   settings: object = {},
   historyPage?: (cursor: string) => Promise<IWireHistoryPage>,
+  commands: object = {},
 ) => {
   await page.viewport(1000, 700);
   const server = await connect({
     ...(historyPage === undefined ? {} : { historyPage }),
     address: THREAD_ID,
-    commands: { storedClientSettings: () => settings },
+    commands: { storedClientSettings: () => settings, ...commands },
     preferences: { ...storedPreferences, LightTimeline: light },
   });
   const config = streamingConfig();
@@ -848,7 +849,15 @@ describe.each(TIMELINES)("a thread stopped by a usage limit, %s", (_name, drawsN
     summary: BODY,
   })) as unknown as IWireTurnItem[];
   const stopped = async (after: IWireTurnItem[] = []) => {
-    const server = await open();
+    const Match = { EntryId: `reply-${LAST}-5`, Occurrence: 0 };
+    const server = await open({}, undefined, {
+      searchThread: () => ({
+        Total: 1,
+        Index: 0,
+        Match,
+        Entries: [{ EntryId: Match.EntryId, First: 0, Count: 1 }],
+      }),
+    });
     const { config, ...rest } = streamingConfig();
     await server.sendConfig({ ...rest, config: { ...config, threadFind: true } });
     await server.sendShell({
@@ -910,6 +919,23 @@ describe.each(TIMELINES)("a thread stopped by a usage limit, %s", (_name, drawsN
     expect(view.limitRow()).toBeNull();
     follow(LAST, 5);
     await vi.waitFor(() => expect(view.limitRow()).not.toBeNull());
+  });
+
+  it("goes to one of them that a search result names", async () => {
+    const view = await stopped(later);
+    view.scroller.focus();
+    await userEvent.keyboard("{Home}");
+    await vi.waitFor(() => expect(view.scroller.scrollTop).toBe(0));
+    await view.server.runtime.dispatch(openSearchResult, view.server.envId(), THREAD_ID, {
+      Query: "session limit",
+      Start: { EntryId: `reply-${LAST}-5`, Occurrence: 0 },
+    });
+    await vi.waitFor(() => {
+      const row = view.limitRow()?.getBoundingClientRect();
+      const seen = view.scroller.getBoundingClientRect();
+      expect(row?.top).toBeGreaterThanOrEqual(seen.top);
+      expect(row?.bottom).toBeLessThanOrEqual(seen.bottom);
+    });
   });
 
   it.runIf(drawsNear)("measures the response again when they come and go undrawn", async () => {
