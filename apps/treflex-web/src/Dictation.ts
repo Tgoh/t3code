@@ -51,13 +51,16 @@ import {
   voicePrewarmEffect,
   voiceStatusEffect,
 } from "./Infrastructure/dictation";
-import { clockNowEffect, type IVoiceDestination } from "./Infrastructure/preferences";
+import {
+  clockNowEffect,
+  type IVoiceDestination,
+  storedPreferencesEffect,
+} from "./Infrastructure/preferences";
 import { setPreferences } from "./Preferences";
 import { storedClientSettingsEffect } from "./Infrastructure/settings";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { sharedWords } from "./projectSettings";
-import { isLoopbackHostname } from "./remoteOpen";
 import { openView } from "./Settings";
 import {
   effectiveModel,
@@ -299,9 +302,14 @@ export const startDictation = action(function* startDictation(
     });
     return;
   }
-  const first = yield* select(startsUnasked, draft);
-  if (first) yield* setPreferences(draft, { VoiceDestination: "server" });
-  const destination = first ? "server" : draft.Local.Preferences.VoiceDestination;
+  if (draft.Local.Preferences.VoiceDestination === null) {
+    // Another tab may have picked one since this one read the preferences.
+    const { VoiceDestination } = yield* storedPreferencesEffect();
+    if (VoiceDestination !== null) draft.Local.Preferences.VoiceDestination = VoiceDestination;
+    else if (yield* select(transcribes, draft))
+      yield* setPreferences(draft, { VoiceDestination: "server" });
+  }
+  const destination = draft.Local.Preferences.VoiceDestination;
   if (destination === null) {
     yield* openView(draft, { Kind: "settings", Page: "voice" });
     return;
@@ -494,20 +502,10 @@ export const pickCloudVoice = action(function* pickCloudVoice(
   yield* setVoiceDestination(draft, { Provider: provider, Model: model, Grant });
 });
 
-// Follows useVoiceTranscriptionDestination in apps/web/src/speech/useEnvironmentSpeechInput.ts.
 /**
- * Whether the first mic press picks the server and records: only where no destination is picked and
- * this browser is on the server's own machine, so that the audio never leaves it.
+ * Whether the server can transcribe as the destination asks; with none picked, by itself, which the
+ * first press then picks.
  */
-export function* startsUnasked(draft: IEnvironment): SelectorGenerator<boolean> {
-  return (
-    draft.Local.Preferences.VoiceDestination === null &&
-    isLoopbackHostname(draft.Hostname) &&
-    (yield* transcribes(draft))
-  );
-}
-
-/** Whether the server can transcribe as the destination asks; with none picked, by itself. */
 export function* transcribes(draft: IEnvironment): SelectorGenerator<boolean> {
   const { VoiceDestination } = draft.Local.Preferences;
   const can = draft.Replica.Config?.environment.capabilities;

@@ -150,7 +150,7 @@ describe("dictating into a comment box", () => {
     expect(app.sent.actOnPullRequest.mock.calls[0]![0].Input).toMatchObject({ action: "close" });
   });
 
-  it("shows the mic on the server's own machine before a destination is picked", async () => {
+  it("shows the mic before a destination is picked", async () => {
     const app = await shown();
     await app.server.runtime.dispatch(setVoiceDestination, app.server.envId(), null);
     await app.press("Comment on pull request");
