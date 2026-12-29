@@ -116,9 +116,11 @@ import ThreadSession, {
 } from "./ThreadSession";
 import {
   type IResponseSegments,
+  responseNeighbours,
   segmentResponses,
   showsUserMessage,
   startsResponse,
+  startsWithOwnMessage,
 } from "./timelineLayout";
 import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TaskTitles } from "./TaskTitles";
@@ -977,6 +979,10 @@ const ThreadConversationBody = (
     segmentResponses(previous, windowIds(), startsAt),
   );
   const lastStart = () => responses()?.Starts.at(-1);
+  const neighbours = createMemo(() => {
+    const held = responses();
+    return held === undefined ? undefined : responseNeighbours(held);
+  });
   /** Draws the rows of the response that holds `id`, where they were taken out of the page. */
   const showResponse = (id: string) => {
     const held = untrack(responses);
@@ -1351,15 +1357,19 @@ const ThreadConversationBody = (
                     <TimelineSlot
                       id={start}
                       slots={slots}
-                      items={() =>
-                        (responses()?.Segments[start] ?? []).map((id) =>
+                      items={() => [
+                        // A last message is shorter with another of the person's right below it.
+                        startsWithOwnMessage(threadState(), neighbours()?.get(start)?.Below ?? []),
+                        ...(responses()?.Segments[start] ?? []).map((id) =>
                           timelineItem(threadState(), id),
-                        )
-                      }
+                        ),
+                      ]}
                       onFocus={enterResponse}
                     >
                       <TimelineResponse
                         ids={responses()?.Segments[start] ?? []}
+                        above={neighbours()?.get(start)?.Above ?? []}
+                        below={neighbours()?.get(start)?.Below ?? []}
                         latest={start === lastStart()}
                         agentRequests={agentRequests()}
                       />

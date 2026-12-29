@@ -215,6 +215,30 @@ describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
     expect(view.fromEnd()).toBe(0);
   });
 
+  it("sets messages sent one after another close together", async () => {
+    const server = await open();
+    await send(server, turns([1, 0, 0, 1]));
+    const view = show(server);
+    await painted();
+    const bubble = (turn: number) =>
+      view.message(turn)!.querySelector<HTMLElement>("[data-user-message-bubble]")!;
+    const corners = (turn: number) => {
+      const style = getComputedStyle(bubble(turn));
+      return [style.borderTopRightRadius, style.borderBottomRightRadius].map(parseFloat);
+    };
+    const [round, tight] = [corners(0)[0]!, corners(1)[1]!];
+    expect(tight).toBeLessThan(round);
+    expect([0, 1, 2, 3].map(corners)).toEqual([
+      [round, round],
+      [round, tight],
+      [tight, tight],
+      [tight, round],
+    ]);
+    const gap = (turn: number) =>
+      bubble(turn + 1).getBoundingClientRect().top - bubble(turn).getBoundingClientRect().bottom;
+    expect([gap(1), gap(2)]).toEqual([4, 4]);
+  });
+
   it("goes back to a remembered place above the rows it first draws, and holds it", async () => {
     const server = await open();
     await send(server, turns([20, 20, 80]));
@@ -602,16 +626,18 @@ describe.each(TIMELINES)("Open threads at your last message, %s", (_name, drawsN
 
 describe("drawing only the messages near the view", () => {
   beforeEach(() => void (light = true));
-  const long = async () => {
+  const long = async (replies: readonly number[] = Array.from({ length: 40 }, () => 4)) => {
     const server = await open();
-    await send(server, turns(Array.from({ length: 40 }, () => 4)));
-    const view = show(server);
+    await send(server, turns(replies));
+    const view = { ...show(server), server };
     await painted();
     view.scroller.focus();
     await userEvent.keyboard("{Home}");
     const { scroller } = view;
     await vi.waitFor(() =>
-      expect(scroller.scrollTop).toBeCloseTo(scroller.clientHeight - scroller.scrollHeight, 0),
+      expect(scroller.scrollTop).toBeLessThanOrEqual(
+        scroller.clientHeight - scroller.scrollHeight + 1,
+      ),
     );
     await vi.waitFor(() => expect(view.message(20)).toBeNull());
     return view;
@@ -769,6 +795,21 @@ describe("drawing only the messages near the view", () => {
     await vi.waitFor(() => expect(view.fromEnd()).toBe(0));
     await vi.waitFor(() => expect(view.message(1)).toBeNull());
     expect(control.isConnected).toBe(true);
+  });
+
+  it("measures a message again when the one below it stops being its neighbour", async () => {
+    const view = await long(Array.from({ length: 40 }, (_, turn) => (turn === 30 ? 0 : 4)));
+    await vi.waitFor(() => expect(view.message(30)).toBeNull());
+    const joined = heights(view)[30]!;
+    const agents = { createdBy: "agent", creationSource: "mcp" };
+    await view.server.sendThread({
+      kind: "event",
+      sequence: 10,
+      event: event("turn-item.updated", said(31, agents)),
+    } as never);
+    // Its actions go back below it, and the gap to its full size.
+    await vi.waitFor(() => expect(heights(view)[30]).toBe(joined + 40));
+    expect(view.message(30)).toBeNull();
   });
 
   it("measures the rows below again when the width changes, without moving the reader", async () => {

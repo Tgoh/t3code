@@ -93,6 +93,8 @@ function layout(
     visibility?: ToolCallVisibility;
     attempts?: Record<string, IAttempt>;
     requests?: string[];
+    ownAbove?: boolean;
+    ownBelow?: boolean;
   } = {},
 ): ILayoutRow[] {
   return layoutResponse({
@@ -104,6 +106,8 @@ function layout(
     Expanded: (key) => options.expanded?.includes(key) === true,
     Visibility: options.visibility ?? "showAll",
     AgentRequests: new Set(options.requests),
+    OwnAbove: options.ownAbove ?? false,
+    OwnBelow: options.ownBelow ?? false,
   });
 }
 
@@ -447,6 +451,32 @@ describe("the timeline's turn folds", () => {
       row.Kind === "item" && row.ContinuesSteer === true ? [row.Id] : [],
     );
     expect(continuing).toEqual(["s2", "s3"]);
+  });
+
+  it("joins the person's messages that sit right by each other, and nobody else's", () => {
+    const steer = (id: string, second: number, fields: Record<string, unknown> = {}) =>
+      user(id, second, { runId: "run-1", inputIntent: "steer", ...fields });
+    const joins = (rows: ILayoutRow[]) =>
+      rows.flatMap((row) =>
+        row.Kind !== "item" || !(row.JoinsAbove || row.JoinsBelow)
+          ? []
+          : [`${row.JoinsAbove ? "^" : ""}${row.Id}${row.JoinsBelow ? "v" : ""}`],
+      );
+    const items = [
+      steer("s1", 1),
+      steer("s2", 2),
+      steer("agent", 3, { createdBy: "agent", creationSource: "mcp" }),
+      steer("s3", 4),
+      reply("a", 5),
+      steer("s4", 6),
+    ];
+    expect(joins(layout(items))).toEqual(["s1v", "^s2"]);
+    expect(joins(layout(items, { ownAbove: true, ownBelow: true }))).toEqual([
+      "^s1v",
+      "^s2",
+      "s4v",
+    ]);
+    expect(joins(layout([user("u", 0)], { ownAbove: true, ownBelow: true }))).toEqual(["^uv"]);
   });
 });
 

@@ -194,6 +194,11 @@ const ACTIONS = "flex h-6 items-center gap-2 text-[0.75rem] text-muted-foregroun
 const ACTIONS_ON_HOVER =
   "opacity-0 transition-opacity duration-200 ease-[ease] group-hover/row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100";
 
+// Touch always shows the actions, and a narrow column has no room beside a bubble, so both keep the
+// line below it.
+const ACTIONS_BELOW = `${ACTIONS} ${ACTIONS_ON_HOVER} pr-1 data-beside:not-pointer-coarse:@min-[37rem]:hidden`;
+const ACTIONS_BESIDE = `absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] -translate-y-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[0.75rem] text-muted-foreground tabular-nums not-pointer-coarse:@min-[37rem]:flex ${ACTIONS_ON_HOVER}`;
+
 const IMAGE =
   "block h-48 max-w-full min-w-24 rounded-2xl object-cover outline outline-[color:var(--media-ring)] -outline-offset-1";
 
@@ -291,11 +296,15 @@ const attachmentResource = (file: IWireAttachment): AssetResource => ({
     : { fileName: file.name, mimeType: file.mimeType, disposition: "inline" as const }),
 });
 
-export function UserAttachment(props: {
+interface IUserAttachmentProps {
   environmentId: string;
   file: IWireAttachment;
-  grouped: boolean;
-}) {
+  /** Whether an image's corners tighten to what sits right above or below it. */
+  joinsAbove?: boolean;
+  joinsBelow: boolean;
+}
+
+export function UserAttachment(props: IUserAttachmentProps) {
   return (
     <Show
       when={sentAttachmentKind(props.file) !== "unavailable"}
@@ -320,11 +329,7 @@ function UnavailableAttachment(props: { file: IWireAttachment }) {
   );
 }
 
-function LoadedAttachment(props: {
-  environmentId: string;
-  file: IWireAttachment;
-  grouped: boolean;
-}) {
+function LoadedAttachment(props: IUserAttachmentProps) {
   const local = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
   const dispatch = useDispatch();
   const localState = useEntity(local);
@@ -340,7 +345,8 @@ function LoadedAttachment(props: {
       <AttachmentImage
         file={props.file}
         resource={resource}
-        grouped={props.grouped}
+        joinsAbove={props.joinsAbove === true}
+        joinsBelow={props.joinsBelow}
         url={localState().Url}
         failed={localState().Failed}
         onError={() => dispatch(mediaFailed, local, props.environmentId, resource)}
@@ -433,7 +439,8 @@ function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
 function AttachmentImage(props: {
   file: IWireAttachment;
   resource: AssetResource;
-  grouped: boolean;
+  joinsAbove: boolean;
+  joinsBelow: boolean;
   url: string | null;
   failed: boolean;
   onError: () => void;
@@ -469,8 +476,9 @@ function AttachmentImage(props: {
             >
               <img
                 ref={gallery.hold}
-                class={`${IMAGE} w-auto data-grouped:rounded-br-md`}
-                data-grouped={props.grouped ? "" : undefined}
+                class={`${IMAGE} w-auto data-joins-above:rounded-tr-md data-joins-below:rounded-br-md`}
+                data-joins-above={props.joinsAbove ? "" : undefined}
+                data-joins-below={props.joinsBelow ? "" : undefined}
                 src={url()}
                 alt={props.file.name}
                 onError={() => props.onError()}
@@ -932,7 +940,14 @@ export function QueuedMessage(props: { runId: string }) {
   );
 }
 
-function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
+interface ISentRowProps extends IRowProps {
+  continuesSteer?: boolean | undefined;
+  /** Another of the person's messages sits right above, or right below. */
+  joinsAbove?: boolean | undefined;
+  joinsBelow?: boolean | undefined;
+}
+
+function UserRow(props: ISentRowProps) {
   const { thread, item, inherited } = useRow(props);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -1019,20 +1034,49 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
       </div>
     </Show>
   );
+  const actions = () => (
+    <>
+      <Show when={fold()?.TaskId}>
+        <OpenAutomation />
+      </Show>
+      <Show when={createdAt()}>{(at) => <MessageTime at={at()} />}</Show>
+      <EditFromHere id={props.id} />
+      <Show when={text()}>
+        <CopyButton text={copied().Text} html={copied().Html} label="Copy message" />
+        <CopyPromptLink text={withLabels(text())} />
+      </Show>
+    </>
+  );
+  const actionsBeside = () => (
+    <Show when={props.joinsBelow}>
+      <div class={ACTIONS_BESIDE}>{actions()}</div>
+    </Show>
+  );
+  const bubbled = () => hasWords() || sounds().length > 0;
+  const lone = () => others().length === 1;
   const content = (folded: boolean) => (
     <>
-      <div class="contents" data-image-gallery>
+      <div
+        class={
+          folded
+            ? "contents"
+            : "relative flex max-w-[80%] min-w-0 flex-col items-end gap-1 empty:hidden"
+        }
+        data-image-gallery
+      >
         <For each={others()}>
           {(file) => (
             <UserAttachment
               environmentId={thread().EnvironmentId}
               file={file}
-              grouped={folded || Boolean(text())}
+              joinsAbove={!folded && lone() && props.joinsAbove === true}
+              joinsBelow={folded || Boolean(text()) || (lone() && props.joinsBelow === true)}
             />
           )}
         </For>
+        <Show when={!folded && !bubbled()}>{actionsBeside()}</Show>
       </div>
-      <Show when={hasWords() || sounds().length > 0}>
+      <Show when={bubbled()}>
         <Show
           when={!folded}
           fallback={
@@ -1042,14 +1086,24 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
             </>
           }
         >
-          <Show when={hasWords() || others().length > 0} fallback={players(true)}>
+          <Show
+            when={hasWords() || others().length > 0}
+            fallback={
+              <div class="relative max-w-full min-w-0">
+                {players(true)}
+                {actionsBeside()}
+              </div>
+            }
+          >
             <div
               data-user-message-bubble
-              class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
-              data-grouped={others().length > 0 ? "" : undefined}
+              class={`${BUBBLE} relative p-3 data-joins-above:rounded-tr-md data-joins-below:rounded-br-md`}
+              data-joins-above={others().length > 0 || props.joinsAbove ? "" : undefined}
+              data-joins-below={props.joinsBelow ? "" : undefined}
             >
               {players(false)}
               {words()}
+              {actionsBeside()}
             </div>
           </Show>
         </Show>
@@ -1058,8 +1112,9 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
   );
   return (
     <article
-      class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
+      class="group/row @container flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70 data-joins-below:pb-1"
       data-inherited={inherited() ? "" : undefined}
+      data-joins-below={props.joinsBelow ? "" : undefined}
       data-user-message={props.id}
       data-timeline-row-kind="message"
       data-message-role="user"
@@ -1127,16 +1182,8 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
         )}
       </Show>
       <Show when={fold() === null || expanded()}>
-        <div class={`${ACTIONS} ${ACTIONS_ON_HOVER} pr-1`}>
-          <Show when={fold()?.TaskId}>
-            <OpenAutomation />
-          </Show>
-          <Show when={createdAt()}>{(at) => <MessageTime at={at()} />}</Show>
-          <EditFromHere id={props.id} />
-          <Show when={text()}>
-            <CopyButton text={copied().Text} html={copied().Html} label="Copy message" />
-            <CopyPromptLink text={withLabels(text())} />
-          </Show>
+        <div class={ACTIONS_BELOW} data-beside={props.joinsBelow ? "" : undefined}>
+          {actions()}
         </div>
       </Show>
     </article>
@@ -1759,7 +1806,7 @@ function NotificationRow(props: IRowProps) {
 }
 
 /** A sent message, or a workflow's opening where the message is its script. */
-function SentRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
+function SentRow(props: ISentRowProps) {
   const { thread, item } = useRow(props);
   const environmentState = useEntity(useProvider(Environment));
   const opening = createMemo(() => {
@@ -1772,17 +1819,23 @@ function SentRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
   return (
     <Show
       when={opening()}
-      fallback={<UserRow id={props.id} continuesSteer={props.continuesSteer} />}
+      fallback={
+        <UserRow
+          id={props.id}
+          continuesSteer={props.continuesSteer}
+          joinsAbove={props.joinsAbove}
+          joinsBelow={props.joinsBelow}
+        />
+      }
     >
       {(held) => <WorkflowOpeningBlock id={props.id} opening={held()} />}
     </Show>
   );
 }
 
-type ILaidOutRowProps = IRowProps & {
+type ILaidOutRowProps = ISentRowProps & {
   meta: boolean;
   files?: string | undefined;
-  continuesSteer?: boolean | undefined;
 };
 
 const ROWS: Record<string, Component<ILaidOutRowProps>> = {
@@ -1910,6 +1963,8 @@ export function TimelineRow(props: ILaidOutRowProps) {
       meta={props.meta}
       files={props.files}
       continuesSteer={props.continuesSteer}
+      joinsAbove={props.joinsAbove}
+      joinsBelow={props.joinsBelow}
     />
   );
 }
