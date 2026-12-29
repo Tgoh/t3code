@@ -19,7 +19,7 @@ import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfac
 import { Kbd } from "./ui/Kbd";
 
 const ITEM =
-  "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-0 text-left text-[14px] text-foreground hover:not-aria-disabled:bg-[color-mix(in_srgb,var(--accent)_60%,transparent)] data-highlighted:bg-[color-mix(in_srgb,var(--accent)_60%,transparent)] aria-disabled:cursor-default aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:flex-none";
+  "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-0 text-left text-[0.875rem] text-foreground hover:not-aria-disabled:bg-[color-mix(in_srgb,var(--accent)_60%,transparent)] data-highlighted:bg-[color-mix(in_srgb,var(--accent)_60%,transparent)] aria-disabled:cursor-default aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:flex-none";
 
 function ItemContent(props: { action: ISurfaceAction }) {
   return (
@@ -84,7 +84,7 @@ export function SurfaceLauncher(props: {
       onKeyDown={onKeyDown}
     >
       <div class="w-full max-w-80 py-6">
-        <h3 class="mx-0 mt-0 mb-3 text-center text-[14px] font-medium">Open a surface</h3>
+        <h3 class="mx-0 mt-0 mb-3 text-center text-[0.875rem] font-medium">Open a surface</h3>
         <div class="flex flex-col gap-0.5">
           <For each={props.actions}>
             {(action) => (

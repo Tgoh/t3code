@@ -11,7 +11,7 @@ import { RedactedText } from "./RedactedText";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 
-export const SETUP_FORM = "grid gap-2 pt-1 pb-3.5 text-[13px]";
+export const SETUP_FORM = "grid gap-2 pt-1 pb-3.5 text-[0.8125rem]";
 
 /** The nearest provider setup: what the server says of it, and a way to run its commands. */
 export function useSetup() {

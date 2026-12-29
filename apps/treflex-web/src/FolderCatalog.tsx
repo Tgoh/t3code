@@ -11,7 +11,6 @@ import {
 } from "./folderSkills";
 import { getDefaultModeLimits, type IModeLimits, loadModeLimits } from "./modeLimits";
 import ThreadSession, { fileSearchRoot, limitingInstance, menuCatalog } from "./ThreadSession";
-import { clockNow } from "./timestamps";
 
 export const FolderSkillsProvider = createProvider<IFolderSkills>("FolderSkills", {
   component: true,
@@ -72,7 +71,7 @@ export function useModeLimits() {
     },
     refresh: () => {
       const held = target();
-      if (held !== null) void dispatch(loadModeLimits, limits, held, clockNow());
+      if (held !== null) void dispatch(loadModeLimits, limits, held);
     },
   };
 }
@@ -86,10 +85,10 @@ export function FolderCatalog(props: { children: JSX.Element }) {
   const limits = useProvider(ModeLimitsProvider, getDefaultModeLimits);
   const dispatch = useDispatch();
   createEffect(useFolderTarget(), (target) => {
-    if (target !== null) void dispatch(scanFolder, folder, target, clockNow());
+    if (target !== null) void dispatch(scanFolder, folder, target);
   });
   createEffect(useLimitsTarget(), (target) => {
-    if (target !== null) void dispatch(loadModeLimits, limits, target, clockNow());
+    if (target !== null) void dispatch(loadModeLimits, limits, target);
   });
   return (
     <FolderSkillsProvider value={folder}>

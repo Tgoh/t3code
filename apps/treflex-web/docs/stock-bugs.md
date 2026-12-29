@@ -2,6 +2,27 @@
 
 Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) while porting or comparing. Some may be worth reporting or fixing upstream. Each entry says where the bug is, what goes wrong, whether it was reproduced, and whether treflex has the same bug.
 
+## Broadcast mode: a theme's CSS can show hidden text
+
+- **Where:** `apps/web/src/hooks/broadcast.css`, whose rules aren't `!important` and leave the text's own `text-shadow` alone, and the code field in `apps/web/src/components/settings/OpenRouterSignIn.tsx`, which has no `data-broadcast-field`.
+- **What goes wrong:** a theme with an offset text shadow draws a hidden detail's letters again beside the gray bar, and one that styles `::highlight(broadcast)` removes the bar. A code typed to finish an OpenRouter sign-in shows in any theme.
+- **Status:** both theme cases reproduced on 2026-12-28 in Chromium with stock's CSS on this client's page. The code field was read from the code.
+- **Treflex:** not affected; `broadcastMask.css` outranks a theme's CSS, and the field is marked.
+
+## Guest links: a new link refused for the wrong reason
+
+- **Where:** `create` in `apps/server/src/guest/GuestShareService.ts`, which turns every refusal from `decideGuestShareCommand` into `thread_unavailable`.
+- **What goes wrong:** with a guest's message still waiting, a new link is refused with "This thread cannot be shared." The decider's own reason, "Answer or dismiss waiting guest messages before replacing this link.", is dropped.
+- **Status:** read from the code on 2026-12-28, not reproduced, since it needs a real guest.
+- **Treflex:** not affected; the dialog says to answer the messages first and disables Create link.
+
+## Guest links: the header covers the thread's title on a phone
+
+- **Where:** `GuestShareIndicator` in `apps/web/src/components/chat/ChatHeader.tsx`, which doesn't shrink.
+- **What goes wrong:** at 390 px, "Ada is a guest" and Stop sharing cover the project and thread names.
+- **Status:** seen in stock web with made-up share data on 2026-12-28.
+- **Treflex:** not affected; the name is left out on a phone.
+
 ## New thread: "Open file in preview browser" fails before the first message
 
 - **Where:** `openFileInPreview` in `apps/web/src/browser/openFileInPreview.ts`, which asks for a `workspace-file` address by thread id, where an unsent draft needs a `draft-workspace-file` one by folder.
@@ -447,3 +468,24 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the other matches on screen are registered to be coloured, and stock has a colour for them, but they look like plain text.
 - **Status:** seen on 2026-12-28 in headless Chromium, light and dark, at 1280 and 390 px. The cause wasn't found, and it wasn't tried in another browser.
 - **Treflex:** not affected; every match is coloured.
+
+## Tools: an unreachable server's name disappears on a phone
+
+- **Where:** the name and status row of `McpGatewayServerRow` in `apps/web/src/components/settings/ToolsSettingsPanel.tsx`, which doesn't wrap.
+- **What goes wrong:** at phone width Check again, Edit and Remove leave the name no room, so it isn't shown at all, and the word "Unreachable" runs under Check again.
+- **Status:** reproduced on 2026-12-28 at 390 px in Chromium.
+- **Treflex:** not affected; the buttons sit on the line below the name and status.
+
+## Tools: an agent's config file shows its full path on Windows
+
+- **Where:** `tilde` in `listFrom`, `apps/server/src/mcp/AgentMcpServers.ts`, which looks for the home folder followed by `/`.
+- **What goes wrong:** Windows paths use `\`, so the "From" tooltip in "Found in your agents" shows the whole path, with the person's user name, where other systems show `~/.claude.json`.
+- **Status:** reproduced on 2026-12-28 on Windows.
+- **Treflex:** the same, since the path comes from the server.
+
+## About: the Android button runs past its card on a phone
+
+- **Where:** the two store buttons in `apps/web/src/components/settings/MobileAppSettingsRow.tsx`, in a row that doesn't wrap.
+- **What goes wrong:** at phone width the buttons are wider than the card, so "Android" crosses its right edge.
+- **Status:** seen on 2026-12-28 at 390 px in Chromium.
+- **Treflex:** not affected; the buttons wrap.

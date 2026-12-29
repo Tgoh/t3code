@@ -260,6 +260,24 @@
   }
 }
 
+@keyframes settings-search-target-pulse {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-primary) 70%, transparent);
+  }
+}
+
+.settings-search-target-pulse {
+  animation: settings-search-target-pulse 650ms ease-in-out 2;
+  border-radius: 0.75rem;
+  &:focus {
+    outline: none;
+  }
+}
+
 /* Cut-off text runs in the direction of its first letter, so a right-to-left title keeps its
    opening words. A `dir` on the element or above it decides instead. Code and monospace text, such
    as paths and commands, stay left to right. Firefox needs an ellipsis for each side; the other

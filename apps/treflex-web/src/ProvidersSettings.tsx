@@ -52,7 +52,7 @@ import { UsageProviderSettings } from "./UsageProviderSettings";
 
 const AddProviderDialog = lazy(() => import("./AddProviderDialog"));
 
-const VERSION = "shrink-0 font-mono text-[11px] font-normal text-muted-foreground";
+const VERSION = "shrink-0 font-mono text-[0.6875rem] font-normal text-muted-foreground";
 
 export default function ProvidersSettings() {
   const environmentState = useEntity(useProvider(Environment));
@@ -62,7 +62,7 @@ export default function ProvidersSettings() {
   return (
     <Show
       when={environmentState().Replica.Config}
-      fallback={<p class="m-0 px-4 text-[13px] text-muted-foreground">Loading providers…</p>}
+      fallback={<p class="m-0 px-4 text-[0.8125rem] text-muted-foreground">Loading providers…</p>}
     >
       {(config) => (
         <>
@@ -124,10 +124,24 @@ function Providers(props: { config: IWireServerConfig }) {
   const canManage = () => grants(AuthProvidersManageScope);
   const canPrefer = () => grants(AuthSettingsWriteScope);
   const policy = () => props.config.managedPolicy as ManagedPolicySummary | undefined;
+  const canAdd = () => canManage() && canAddProviders(policy());
   return (
     <SettingsSection
       title="Providers"
       plain
+      titleAction={
+        <Show when={canAdd()}>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="Add provider"
+            data-tip="Add provider"
+            onClick={() => setAdding(true)}
+          >
+            <Plus />
+          </Button>
+        </Show>
+      }
       action={
         <div class="-me-2 flex min-w-0 items-center gap-2">
           <Show when={canManage()}>
@@ -174,11 +188,11 @@ function Providers(props: { config: IWireServerConfig }) {
               />
             )}
           </For>
-          <Show when={canManage() && canAddProviders(policy())}>
+          <Show when={canAdd()}>
             <li>
               <button
                 type="button"
-                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-[14px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-[0.875rem] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => setAdding(true)}
               >
                 <Plus class="size-4 shrink-0" aria-hidden="true" />
@@ -206,7 +220,7 @@ function Providers(props: { config: IWireServerConfig }) {
         {() => (
           <Caught
             fallback={
-              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[13px] text-destructive">
+              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[0.8125rem] text-destructive">
                 Couldn't load the Add provider dialog. Reload to try again.
               </p>
             }
@@ -243,14 +257,14 @@ function InstanceItem(props: {
   const denied = () => (row().Enabled ? null : props.denial);
   return (
     <li
-      class="flex items-center gap-2 rounded-lg pr-2 data-active:bg-accent"
+      class="group/provider flex items-center gap-2 rounded-lg pr-2 data-active:bg-accent"
       data-active={props.selected || undefined}
     >
       <button
         type="button"
         aria-label={`Select ${row().Name}`}
         aria-pressed={props.selected ? "true" : "false"}
-        class="flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent p-2 text-left text-[14px] [&>:first-child]:mt-0.5"
+        class={`flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent p-2 text-left text-[0.875rem] transition-opacity [&>:first-child]:mt-0.5 ${row().Enabled || props.selected ? "" : "opacity-60 group-hover/provider:opacity-100 focus-visible:opacity-100"}`}
         onClick={() => props.onSelect()}
       >
         <InstanceIcon row={row()} config={props.config} />
@@ -265,12 +279,10 @@ function InstanceItem(props: {
             </Show>
           </span>
           <span
-            class="flex items-start gap-1.5 text-[12px] leading-[1.35] text-muted-foreground"
+            class="flex items-start gap-1.5 text-[0.75rem] leading-[1.35] text-muted-foreground"
             data-tip={row().Diagnostic ?? undefined}
           >
-            <span class="flex h-[1.35em] items-center">
-              <StatusDot row={row()} />
-            </span>
+            <StatusDot row={row()} />
             <span class="line-clamp-2 wrap-anywhere" aria-live="polite">
               {row().Headline}
               {attention() && row().Detail !== null ? ` · ${row().Detail}` : ""}
@@ -359,7 +371,7 @@ function ProviderHealthRow(props: { config: IWireServerConfig }) {
       settingId={PROVIDER_HEALTH_ID}
       title={
         <>
-          Provider health check interval
+          Health check interval
           <Button
             size="icon-micro"
             variant="ghost-muted"

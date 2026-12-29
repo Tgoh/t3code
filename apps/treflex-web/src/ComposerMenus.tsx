@@ -139,10 +139,10 @@ const FOOTER_SEGMENT =
 
 const OPEN_HOVER =
   "hover:bg-foreground/9 hover:text-foreground aria-expanded:bg-foreground/9 aria-expanded:text-foreground";
-const COMPOSER_CONTROL = `inline-flex h-7 min-w-0 flex-initial cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 py-0 text-[14px] leading-5 font-medium whitespace-nowrap text-foreground/80 ${OPEN_HOVER} [&>svg]:size-4 [&>svg]:flex-none`;
+const COMPOSER_CONTROL = `inline-flex h-7 min-w-0 flex-initial cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-transparent px-2 py-0 text-[0.875rem] leading-5 font-medium whitespace-nowrap text-foreground/80 ${OPEN_HOVER} [&>svg]:size-4 [&>svg]:flex-none`;
 const LABEL = "min-w-0 overflow-hidden text-ellipsis";
-const SMALL_MUTED = "text-[12px] text-muted-foreground";
-const EMPTY = "px-2 py-1.5 text-[14px] text-muted-foreground";
+const SMALL_MUTED = "text-[0.75rem] text-muted-foreground";
+const EMPTY = "px-2 py-1.5 text-[0.875rem] text-muted-foreground";
 const STACK = "flex flex-col gap-0.5";
 const ROW_TEXT = "min-w-0 flex-1 truncate";
 const COLUMN_HEAD = "mx-3 mt-2.5 mb-0 border-b border-border/70 pb-1.5 text-muted-foreground";
@@ -152,7 +152,7 @@ const MODEL_SCROLLER =
 const STAR_ON_HOVER =
   "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100";
 const EFFORT_ROW =
-  "flex min-h-8 w-full flex-none cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left text-[14px] text-foreground hover:bg-foreground/9 focus-visible:bg-foreground/9 [&>svg]:size-3.5 [&>svg]:flex-none";
+  "flex min-h-8 w-full flex-none cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left text-[0.875rem] text-foreground hover:bg-foreground/9 focus-visible:bg-foreground/9 [&>svg]:size-3.5 [&>svg]:flex-none";
 const PROVIDER_TAB =
   "relative flex aspect-square w-full flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-foreground enabled:hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 aria-pressed:after:absolute aria-pressed:after:top-[calc(50%-10px)] aria-pressed:after:right-0 aria-pressed:after:h-5 aria-pressed:after:w-[3px] aria-pressed:after:rounded-full aria-pressed:after:bg-primary [&_svg]:size-5 [--badge-surface:color-mix(in_oklab,var(--muted)_30%,transparent)] aria-pressed:not-hover:not-focus:[--badge-surface:var(--background)] enabled:hover:[--badge-surface:var(--muted)] enabled:focus:[--badge-surface:var(--muted)]";
 const ADD_PROVIDER =
@@ -234,7 +234,7 @@ function PermissionsSection(props: {
       </For>
       <div class="grid gap-0.5" aria-hidden="true">
         <span
-          class="text-[14px] text-muted-foreground data-current:text-foreground"
+          class="text-[0.875rem] text-muted-foreground data-current:text-foreground"
           data-current={shownMode() === props.mode ? "" : undefined}
         >
           {RUNTIME_MODE_CONFIG[shownMode()].Label}
@@ -322,7 +322,7 @@ export function PermissionsChip(props: {
         type="button"
         class={
           props.context
-            ? `inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[12px] text-muted-foreground ${OPEN_HOVER} [&_svg]:size-3.5`
+            ? `inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[0.75rem] text-muted-foreground ${OPEN_HOVER} [&_svg]:size-3.5`
             : `${COMPOSER_CONTROL} relative flex-none! overflow-hidden in-data-collapsed:hidden`
         }
         ref={setTrigger}
@@ -474,7 +474,7 @@ export function ModelPicker(props: {
                 )}
               </For>
               <Show when={several().length > 3}>
-                <span class={`${STACKED_ICON} relative z-30 justify-center text-[10px]`}>
+                <span class={`${STACKED_ICON} relative z-30 justify-center text-[0.625rem]`}>
                   +{several().length - 3}
                 </span>
               </Show>
@@ -493,7 +493,7 @@ export function ModelPicker(props: {
                 <Workflow />
               </Show>
               <Show when={shown().ContextWindow}>
-                {(window) => <span class={`${LABEL} text-[12px]`}>{window()}</span>}
+                {(window) => <span class={`${LABEL} text-[0.75rem]`}>{window()}</span>}
               </Show>
             </span>
           )}
@@ -548,7 +548,7 @@ function ProviderGlyph(props: {
   return (
     <Show
       when={hasProviderIcon(props.driver)}
-      fallback={<span class="text-[13px] font-semibold">{props.name.slice(0, 1)}</span>}
+      fallback={<span class="text-[0.8125rem] font-semibold">{props.name.slice(0, 1)}</span>}
     >
       <ProviderIcon
         driver={props.driver}
@@ -1098,12 +1098,12 @@ function PickerContent(props: {
         ref={setColumn}
         onKeyDown={moveBetweenRows}
       >
-        <div class={`${COLUMN_HEAD} flex h-8 items-center gap-2 text-[14px]`}>
+        <div class={`${COLUMN_HEAD} flex h-8 items-center gap-2 text-[0.875rem]`}>
           <span>
             {props.traits?.Effort?.Descriptor.label ??
               (props.traits?.Others.length ? "Options" : "Effort")}
           </span>
-          <span class="ml-auto min-w-0 truncate text-[12px]">{sessionEffectiveModelName()}</span>
+          <span class="ml-auto min-w-0 truncate text-[0.75rem]">{sessionEffectiveModelName()}</span>
         </div>
         <div class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-1.5">
           <Show
@@ -1253,7 +1253,7 @@ function EffortRow(props: {
         when={props.selected}
         fallback={
           <Show when={props.isDefault}>
-            <span class="text-[12px] text-muted-foreground/70">Default</span>
+            <span class="text-[0.75rem] text-muted-foreground/70">Default</span>
           </Show>
         }
       >
@@ -1419,7 +1419,7 @@ function PickerFooter(props: { traits: ITraits | null; target: IPickerTarget }) 
       </Show>
       <button
         type="button"
-        class={`ml-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[12px] text-muted-foreground ${OPEN_HOVER} [&_svg]:size-3.5 [&_svg:last-child]:size-3`}
+        class={`ml-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[0.75rem] text-muted-foreground ${OPEN_HOVER} [&_svg]:size-3.5 [&_svg:last-child]:size-3`}
         ref={setPermissions}
         aria-label={`Permissions: ${mode().Label}`}
         aria-haspopup="menu"

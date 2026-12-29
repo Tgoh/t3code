@@ -55,18 +55,24 @@ import { VariableFieldRow, VariablesRow } from "./VariableRows";
 
 const AcpAgentSection = lazy(() => import("./AcpAgentSection"));
 
-const VERSION = "font-mono text-[11px] font-normal text-muted-foreground";
+const VERSION = "font-mono text-[0.6875rem] font-normal text-muted-foreground";
 
-const STATUS_DOT: Record<string, string> = {
-  ready: "bg-success",
+const STATUS_DOT: Record<string, string | undefined> = {
   warning: "bg-warning",
   error: "bg-error",
-  neutral: "bg-muted-foreground",
-  disabled: "bg-muted-foreground opacity-50",
 };
 
+/** Marks only a provider that needs attention. */
 export function StatusDot(props: { row: IProviderRow }) {
-  return <span class={`size-1.5 flex-none rounded-full ${STATUS_DOT[props.row.Status]}`} />;
+  return (
+    <Show when={STATUS_DOT[props.row.Status]}>
+      {(color) => (
+        <span class="flex h-[1.35em] items-center">
+          <span class={`size-1.5 flex-none rounded-full ${color()}`} />
+        </span>
+      )}
+    </Show>
+  );
 }
 
 /** Holds back what this session, or the organization's policy, can't change. */
@@ -91,7 +97,7 @@ function FoldedSection(props: { title: string; children: JSX.Element }) {
           aria-hidden="true"
           class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
-        <h2 class="m-0 text-[16px] font-semibold">{props.title}</h2>
+        <h2 class="m-0 text-[1rem] font-semibold">{props.title}</h2>
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div class="mt-2.5 rounded-xl border border-border/60 bg-card/40 [&>*+*]:border-t">
@@ -111,7 +117,7 @@ function AgentSignIn(props: {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   return (
-    <div class="grid gap-1.5 pb-3.5 text-[12px]">
+    <div class="grid gap-1.5 pb-3.5 text-[0.75rem]">
       <p class="m-0">{props.request.message}</p>
       <code class="text-2xs break-all">{props.request.url}</code>
       <Show when={props.canManage}>
@@ -204,6 +210,13 @@ export function ProviderEditor(props: {
   const instance = createMemo(() => instanceOf(props.config.settings, row()));
   const live = () =>
     props.config.providers.find((provider) => provider.instanceId === row().InstanceId);
+  const versioned = () => {
+    const provider = live();
+    if (provider === undefined) return undefined;
+    return providerVersionLabel(provider.version) || hasVersionDetail(provider)
+      ? provider
+      : undefined;
+  };
   const agent = createMemo<IServerProvider | null>((held) => {
     const provider = live();
     if (provider === undefined) return null;
@@ -291,13 +304,11 @@ export function ProviderEditor(props: {
             )}
           </Show>
         </SettingsRowFrame>
-        <Show when={live()}>
+        <Show when={versioned()}>
           {(provider) => (
             <SettingsRowFrame
               title="Version"
-              control={
-                <code class={VERSION}>{providerVersionLabel(provider().version) ?? "Unknown"}</code>
-              }
+              control={<code class={VERSION}>{providerVersionLabel(provider().version)}</code>}
             >
               <Show when={hasVersionDetail(provider())}>
                 <div class="pb-3.5">
@@ -408,7 +419,7 @@ export function ProviderEditor(props: {
 
       <SettingsSection title="Environment">
         <Show when={props.locks?.AllVariables}>
-          <p class="m-0 px-4 pt-3.5 text-[12px] text-muted-foreground">{props.locks?.Reason}</p>
+          <p class="m-0 px-4 pt-3.5 text-[0.75rem] text-muted-foreground">{props.locks?.Reason}</p>
         </Show>
         <Fixed when={!props.canManage || props.locks?.AllVariables === true}>
           <VariablesRow
@@ -428,7 +439,7 @@ export function ProviderEditor(props: {
       <Show when={agent()?.instanceId} keyed>
         <Caught
           fallback={
-            <p role="alert" class="m-0 px-4 text-[13px] text-destructive">
+            <p role="alert" class="m-0 px-4 text-[0.8125rem] text-destructive">
               Couldn't load the agent's settings. Reload to try again.
             </p>
           }
@@ -444,7 +455,7 @@ export function ProviderEditor(props: {
       </Show>
 
       <SettingsSection title="Models">
-        <p class="m-0 px-4 py-3 text-[13px] text-muted-foreground">
+        <p class="m-0 px-4 py-3 text-[0.8125rem] text-muted-foreground">
           Model preferences and custom models are saved on the selected environment and shared
           across connected devices.
         </p>
@@ -462,7 +473,6 @@ export function ProviderEditor(props: {
 
 function StatusLine(props: { row: IProviderRow }) {
   const row = () => props.row;
-  const attention = () => row().Status === "warning" || row().Status === "error";
   return (
     <span
       class="inline-flex min-w-0 flex-wrap items-center gap-x-1.5"
@@ -480,9 +490,7 @@ function StatusLine(props: { row: IProviderRow }) {
       >
         {(email) => (
           <>
-            <Show when={attention()}>
-              <StatusDot row={row()} />
-            </Show>
+            <StatusDot row={row()} />
             <span class="inline-flex max-w-full min-w-0 items-center gap-1">
               Authenticated as
               <RedactedText

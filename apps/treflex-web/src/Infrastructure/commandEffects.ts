@@ -4,6 +4,7 @@ import type {
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
   ProjectIconOverride,
+  ProjectTrackedFolder,
   SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
@@ -18,6 +19,7 @@ import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IOlderCursor, IOlderRows } from "../olderSettled";
 import type { IThreadGroup } from "../threadGroups";
 import type { IIssueReference } from "./issues";
+import type { IAnswer } from "./serverError";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -328,6 +330,8 @@ export type IThreadCommand =
   /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
   | { Kind: "stopSubagent"; SubagentId: string | null }
   | { Kind: "stopWorkflow"; SubagentId: string }
+  | { Kind: "stopGuestShare" }
+  | { Kind: "sendGuestMessage" | "dismissGuestMessage"; MessageId: string }
   | { Kind: "disconnect" };
 interface IThreadCommandEffect extends Effect {
   $Type: "threadCommand";
@@ -362,6 +366,8 @@ export type IProjectCommand =
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
   | { Kind: "icon"; FaviconPath: string | null; ProjectIcon: ProjectIconOverride | null }
+  | { Kind: "trackFolder"; Folder: ProjectTrackedFolder }
+  | { Kind: "untrackFolder"; Path: string }
   | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number };
 
 interface IProjectCommandEffect extends Effect {
@@ -810,6 +816,18 @@ interface IStoreSecretEffect extends Effect {
 export const storeSecretEffect = defineEffect<IStoreSecretEffect, string | null>("storeSecret", {
   redact: true,
 });
+
+interface ICreateGuestLinkEffect extends Effect {
+  $Type: "createGuestLink";
+  EnvironmentId: string;
+  ThreadId: string;
+}
+
+/** Makes a link that lets one guest watch the thread, and ends any earlier one. */
+export const createGuestLinkEffect = defineEffect<ICreateGuestLinkEffect, IAnswer<string>>(
+  "createGuestLink",
+  { redact: true },
+);
 
 interface ICheckSecretEffect extends Effect {
   $Type: "checkSecret";

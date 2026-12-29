@@ -158,7 +158,7 @@ export function ShellCommandBlock(props: {
 }) {
   const code = () => withVisibleControlCharacters(props.command.trim());
   return (
-    <div class="overflow-hidden rounded-lg border border-border bg-code text-[13px] select-text">
+    <div class="overflow-hidden rounded-lg border border-border bg-code text-[0.8125rem] select-text">
       <div class="flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5 empty:hidden">
         <Show when={code()}>
           {(held) => (

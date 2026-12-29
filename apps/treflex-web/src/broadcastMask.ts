@@ -1,4 +1,5 @@
 // Follows apps/web/src/hooks/useBroadcastMode.ts.
+import themeProofCss from "./broadcastMask.css?inline";
 import { broadcastCss } from "./stockFiles";
 
 const TEXT_BLOCK = "p, .line, [data-line], li, td, th, h1, h2, h3, h4, h5, h6, blockquote";
@@ -99,7 +100,7 @@ export function maskBroadcastText(): () => void {
     registry.set("broadcast", mask);
   }
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(broadcastCss);
+  sheet.replaceSync(broadcastCss + themeProofCss);
   const observers = new Map<Document | ShadowRoot, MutationObserver>();
   const ranges = new Map<Node, IMaskedRange[]>();
   const dirty = new Set<Node>();

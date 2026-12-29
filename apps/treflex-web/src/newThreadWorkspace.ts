@@ -1,7 +1,12 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { planThreadPullRequestMutation } from "@t3tools/client-runtime/thread-pull-request-compatibility";
-import { T3_PROJECT_FILE_NAME, type ThreadId } from "@t3tools/contracts";
+import {
+  AuthTerminalOperateScope,
+  sessionGrantsScope,
+  T3_PROJECT_FILE_NAME,
+  type ThreadId,
+} from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -426,6 +431,13 @@ function* approveLayout(
   const { Config, Project } = yield* select(workspaceContext, draft);
   const policy = Config?.managedPolicy as Parameters<typeof managedCapabilityDenial>[0];
   if (managedCapabilityDenial(policy, "worktreeLayoutCommands") !== undefined) return null;
+  const connection = yield* getData(draft, "Connection");
+  if (connection && !sessionGrantsScope(connection.Session, AuthTerminalOperateScope))
+    return {
+      Refused: true,
+      Reason:
+        "This project sets up worktrees with its own command, which nobody has approved as it is written now. This connection cannot approve it: approve it from a client that can use the terminal.",
+    };
   const approved = yield* ApproveLayout.ask(draft, {
     ProjectTitle: Project?.title ?? "",
     Commands: commands,

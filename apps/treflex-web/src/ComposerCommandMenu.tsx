@@ -94,7 +94,7 @@ export function useComposerMenu(text: () => string, cursor: () => number | null)
   const scanTarget = useFolderTarget();
   const scan = () => {
     const target = scanTarget();
-    if (target !== null) void dispatch(scanFolder, folder, target, clockNow());
+    if (target !== null) void dispatch(scanFolder, folder, target);
   };
   const offered = useOffered();
   const searching = () => {

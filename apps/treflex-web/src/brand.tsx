@@ -116,7 +116,7 @@ export function GroupIcon(props: { icon: IThreadGroup["icon"] }) {
     >
       <Switch fallback={<ListTree class="size-4" />}>
         <Match when={of("emoji")}>
-          {(icon) => <span class="text-[13px] leading-none">{icon().emoji}</span>}
+          {(icon) => <span class="text-[0.8125rem] leading-none">{icon().emoji}</span>}
         </Match>
         <Match when={of("lucide")}>
           {(icon) => <LucideIcon name={icon().name} color={icon().color} />}
@@ -162,7 +162,7 @@ export function ProjectBadge(props: { project: IWireProject | undefined; size?: 
     <span
       class="relative inline-flex flex-none items-center justify-center select-none"
       aria-hidden="true"
-      style={{ width: `${props.size ?? 16}px`, height: `${props.size ?? 16}px` }}
+      style={{ width: rem(props.size ?? 16), height: rem(props.size ?? 16) }}
     >
       <Switch>
         <Match when={face().Kind === "image" && (face() as { Src: string }).Src} keyed>
@@ -188,7 +188,7 @@ export function ProjectBadge(props: { project: IWireProject | undefined; size?: 
         </Match>
         <Match when={face().Kind === "emoji" && (face() as { Emoji: string }).Emoji}>
           {(emoji) => (
-            <span class="leading-none" style={{ "font-size": `${(props.size ?? 16) * 0.8}px` }}>
+            <span class="leading-none" style={{ "font-size": rem((props.size ?? 16) * 0.8) }}>
               {emoji()}
             </span>
           )}
@@ -214,7 +214,7 @@ const DOT =
 const TAB =
   "pointer-events-none z-30 flex shrink-0 items-center justify-center font-bold leading-none tracking-wide whitespace-nowrap data-accent:bg-(--provider-accent) data-accent:text-(--provider-accent-foreground) not-data-accent:bg-[light-dark(color-mix(in_srgb,var(--foreground)_10%,var(--background)),color-mix(in_srgb,var(--foreground)_24%,var(--background)))] not-data-accent:text-foreground data-[placement=inline]:relative data-[placement=inline]:self-end not-data-[placement=inline]:absolute";
 
-const rem = (px: number) => `${px / 16}rem`;
+export const rem = (px: number) => `${px / 16}rem`;
 
 /**
  * Where an instance's initials sit: "overlap" on a 20px logo's corner, "corner" hung outside a
@@ -321,15 +321,15 @@ function RegistryMark(props: { icon: string | null; size: number }) {
   return (
     <span
       class="provider-icon relative inline-flex flex-none items-center justify-center text-foreground"
-      style={{ width: `${props.size}px`, height: `${props.size}px` }}
+      style={{ width: rem(props.size), height: rem(props.size) }}
       aria-hidden="true"
     >
       <Show when={!loaded()}>
         <svg
           class="fill-black dark:fill-white"
           viewBox="0 0 576 220"
-          width={props.size}
-          height={props.size}
+          width={rem(props.size)}
+          height={rem(props.size)}
         >
           <path d="M568.003 115.821L517.278 27.9661C507.183 10.4816 489.084 0.0227367 468.894 0.0227367C448.727 0.0227367 430.674 10.4361 420.556 27.8752L343.251 161.749H242.755C236.23 161.749 230.386 158.384 227.135 152.745C223.861 147.106 223.861 140.376 227.135 134.715L277.861 46.8603C281.112 41.2216 286.955 37.8338 293.481 37.8338C300.006 37.8338 305.827 41.1988 309.101 46.8603L312.125 52.0897C313.353 54.2042 315.604 55.5002 318.036 55.5002C320.469 55.5002 322.743 54.1815 323.948 52.067L337.385 28.5118C338.795 26.0335 338.522 22.9413 336.703 20.7586C325.699 7.57131 309.874 0 293.322 0C292.662 0 292.003 0 291.321 0.0454733C272.04 0.75031 254.76 11.1864 245.074 27.9434L200.215 105.657L155.81 29.1484C145.465 11.2092 126.594 0.0227367 106.608 0.0227367C105.949 0.0227367 105.289 0.0227367 104.607 0.06821C85.3265 0.773047 68.0467 11.2092 58.3608 27.9661L7.65806 115.821C-6.25678 139.899 -0.868187 168.82 21.05 187.759C29.8945 195.422 41.6039 199.628 54.0181 199.628H148.648C151.081 199.628 153.332 198.332 154.56 196.217L168.52 172.026C169.748 169.911 169.748 167.319 168.52 165.205C167.292 163.09 165.041 161.794 162.608 161.794H56.0417C49.5163 161.794 43.6729 158.429 40.4216 152.79C37.1475 147.152 37.1475 140.422 40.4216 134.76L91.1471 46.9057C94.3985 41.2671 100.242 37.8793 106.767 37.8793C113.293 37.8793 119.113 41.2443 122.387 46.9057L194.826 172.526C195.031 172.89 195.258 173.208 195.531 173.526C198.76 178.665 202.83 183.485 207.786 187.782C216.631 195.444 228.34 199.651 240.754 199.651H321.424L315.581 209.769C314.353 211.883 314.353 214.475 315.581 216.59C316.809 218.704 319.059 220 321.492 220H349.436C351.868 220 354.119 218.704 355.347 216.59L364.396 200.901L367.17 196.468C367.17 196.468 367.261 196.331 367.284 196.263L453.274 46.9285C456.525 41.2898 462.369 37.902 468.894 37.902C475.42 37.902 481.263 41.2671 484.514 46.9285L535.24 134.783C538.491 140.422 538.514 147.174 535.24 152.813C531.988 158.452 526.145 161.84 519.62 161.84H418.669C416.236 161.84 413.985 163.136 412.757 165.25L398.774 189.442C397.546 191.556 397.546 194.148 398.774 196.263C400.002 198.377 402.253 199.673 404.686 199.673H518.21C539.81 199.673 559.295 188.237 569.026 169.843C578.053 152.79 577.666 132.623 567.981 115.843L568.003 115.821Z" />
         </svg>
@@ -380,8 +380,8 @@ function ProviderMark(props: {
         <svg
           class="provider-icon flex-none fill-[#d97757]"
           viewBox="0 0 256 257"
-          width={size()}
-          height={size()}
+          width={rem(size())}
+          height={rem(size())}
           aria-hidden="true"
         >
           <path d="m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z" />
@@ -391,8 +391,8 @@ function ProviderMark(props: {
         <svg
           class="provider-icon flex-none"
           viewBox="100 100 411 411"
-          width={size()}
-          height={size()}
+          width={rem(size())}
+          height={rem(size())}
           fill="currentColor"
           aria-hidden="true"
         >
@@ -406,8 +406,8 @@ function ProviderMark(props: {
       <Show when={props.driver === "antigravity"}>
         <AntigravityIcon
           class="provider-icon flex-none"
-          width={size()}
-          height={size()}
+          width={rem(size())}
+          height={rem(size())}
           aria-hidden="true"
         />
       </Show>
@@ -450,8 +450,8 @@ export function PackageIcon(props: { icon: IPackageIcon; size: number }) {
     <svg
       class="provider-icon flex-none fill-(--icon-light) dark:fill-(--icon-dark)"
       viewBox={props.icon.viewBox}
-      width={props.size}
-      height={props.size}
+      width={rem(props.size)}
+      height={rem(props.size)}
       fill="none"
       aria-hidden="true"
       style={{ "--icon-light": props.icon.fill.light, "--icon-dark": props.icon.fill.dark }}

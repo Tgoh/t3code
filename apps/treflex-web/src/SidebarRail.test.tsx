@@ -3,7 +3,9 @@ import { render } from "@solidjs/web";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
-import { SIDEBAR_COLLAPSE_BELOW, SIDEBAR_RESTORE_FROM } from "./sidebarWidth";
+import { SIDEBAR_COLLAPSE_RATIO, SIDEBAR_MIN_WIDTH, SIDEBAR_RESTORE_FROM } from "./sidebarWidth";
+
+const COLLAPSE_BELOW = SIDEBAR_MIN_WIDTH * SIDEBAR_COLLAPSE_RATIO;
 
 function pointer(
   type: string,
@@ -47,7 +49,13 @@ function mountRail() {
   const onDrag = vi.fn();
   const onDone = vi.fn();
   const mounted = mount(() => (
-    <SidebarRail width={300} onDrag={onDrag} onDone={onDone} onReset={() => {}} />
+    <SidebarRail
+      width={300}
+      minWidth={SIDEBAR_MIN_WIDTH}
+      onDrag={onDrag}
+      onDone={onDone}
+      onReset={() => {}}
+    />
   ));
   return Object.assign(mounted, { onDrag, onDone });
 }
@@ -57,7 +65,12 @@ function mountHandle() {
   const onDone = vi.fn();
   const onShow = vi.fn();
   const mounted = mount(() => (
-    <SidebarRestoreHandle onDrag={onDrag} onDone={onDone} onShow={onShow} />
+    <SidebarRestoreHandle
+      minWidth={SIDEBAR_MIN_WIDTH}
+      onDrag={onDrag}
+      onDone={onDone}
+      onShow={onShow}
+    />
   ));
   return Object.assign(mounted, { onDrag, onDone, onShow });
 }
@@ -94,9 +107,9 @@ describe("SidebarRail", () => {
   it("collapses near the window's edge, and comes back out before the release", () => {
     using rail = mountRail();
     rail.send("pointerdown", 300);
-    rail.send("pointermove", SIDEBAR_COLLAPSE_BELOW);
+    rail.send("pointermove", COLLAPSE_BELOW);
     expect(rail.onDrag).toHaveBeenLastCalledWith({ Width: 208, Collapsed: false });
-    rail.send("pointermove", SIDEBAR_COLLAPSE_BELOW - 1);
+    rail.send("pointermove", COLLAPSE_BELOW - 1);
     expect(rail.onDrag).toHaveBeenLastCalledWith({ Width: 208, Collapsed: true });
     rail.send("pointermove", 250);
     expect(rail.onDrag).toHaveBeenLastCalledWith({ Width: 250, Collapsed: false });

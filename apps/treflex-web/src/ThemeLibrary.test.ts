@@ -3,7 +3,7 @@ import { GROVE_THEME, type ThemeDefinition } from "@t3tools/shared/themePalettes
 import { settled } from "treflex";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { readThemes, writeThemeChoice } from "./Infrastructure/themeStorage";
+import { readThemes, resetThemeFromUrl, writeThemeChoice } from "./Infrastructure/themeStorage";
 import { setAppearanceMode } from "./Preferences";
 import { configSnapshot, connect, replayProvider } from "./testing/server";
 import {
@@ -213,6 +213,23 @@ it("takes a theme set for the server once per set, over one chosen here", async 
   expect(device.Preferences.AppearanceMode).toBe("light");
 });
 
+it("leaves the server's theme alone after a reset from the address, until one is set again", async () => {
+  const server = await connect();
+  const { device } = server;
+  device.ThemeReset = true;
+  const snapshot = configSnapshot([replayProvider()]);
+  const send = async (defaultTheme: string, defaultThemeSetAt: string) => {
+    const settings = { ...snapshot.config.settings, defaultTheme, defaultThemeSetAt };
+    await server.sendConfig({ ...snapshot, config: { ...snapshot.config, settings } } as never);
+    await settled();
+  };
+  await send("grove", "2026-01-01T00:00:00.000Z");
+  await send("grove", "2026-01-01T00:00:00.000Z");
+  expect(device.Themes.Chosen).toBeNull();
+  await send("grove", "2026-01-02T00:00:00.000Z");
+  expect(device.Themes.Chosen).toBe("grove");
+});
+
 describe("what's stored and painted", () => {
   const held = new Map<string, string>();
   const storage = (refuses: (key: string) => boolean = () => false) =>
@@ -250,6 +267,26 @@ describe("what's stored and painted", () => {
     storage((key) => key === "t3code:theme");
     expect(writeThemeChoice({ Chosen: "grove", Halves: {} })).toBe(false);
     expect(held.get("t3code:theme-halves:v1")).toBe('{"dark":"iris"}');
+  });
+
+  it("drops the theme in use, not the saved ones, for an address with theme=default", () => {
+    storage();
+    held.set("t3code:theme", "grove");
+    held.set("t3code:theme-halves:v1", '{"dark":"dusk"}');
+    held.set("t3code:themes:v1", JSON.stringify([dusk]));
+    const location = { href: "http://localhost/?thread=one&theme=dusk" };
+    vi.stubGlobal("location", location);
+    vi.stubGlobal("history", {
+      state: null,
+      replaceState: (_state: unknown, _title: string, url: URL) => (location.href = url.href),
+    });
+    resetThemeFromUrl();
+    expect(readThemes().Chosen).toBe("grove");
+
+    location.href = "http://localhost/?thread=one&theme=default&settings=appearance";
+    resetThemeFromUrl();
+    expect(location.href).toBe("http://localhost/?thread=one&settings=appearance");
+    expect(readThemes()).toMatchObject({ Chosen: null, Halves: {}, Saved: [{ id: "dusk" }] });
   });
 
   it("clears every variable it sets once no theme is in use", () => {

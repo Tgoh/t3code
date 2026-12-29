@@ -59,6 +59,10 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 - Escape doesn't stop a run (Tam, 2026-12-28). The Stop button does.
 - A phone without a keyboard can't stash a message (Tam, 2026-12-28), which is as stock has it: only the shortcut stashes.
 - A device doesn't keep threads that finish while nobody views them (Tam, 2026-12-28). It's written, on `feat/cold-open-unseen`; to go in, it would have to keep within `MAX_COPIES` without pushing out threads that were opened.
+- Connecting to more than one machine, for now (Tam, 2026-12-29): there's no second one to use. That holds back every item here that needs the multi-machine work. The plan is in `G:\Sorted\Code\t3code-dev-home\notes\treflex-several-machines-plan.md`.
+- Stock's drag-and-drop sidebar row layout in Appearance, and running terminals or subagents on a row (Tam, 2026-12-29).
+- Translating this client, and with it the Language setting (Tam, 2026-12-29).
+- Stock's layout for Settings > Providers, with the list and the editor side by side in one fixed-height card (Tam, 2026-12-29). Ours stays.
 
 ### New in stock, not ports
 
@@ -80,22 +84,25 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Environments: build with the multi-machine work.
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
-  - Built pages with parts missing: stock's Repositories (tracked folders) and Worktree layout (`t3.json` worktree commands, with its approval rules copied exactly) in Projects; HTML preview width and sidebar row layout in Appearance; the archive's right-click menu.
-  - Interface font size: needs this client's fixed pixel text sizes made relative first, in a commit of its own that changes nothing at the default size.
-  - Language: this client's own text is all English, so the select needs the whole client translated first.
-- **Usage.** In the limits view: pooling a provider's accounts.
-- **Voice input.** Testing the transcription model in use from the list of models, and trying the cloud services with a real key.
-- **Chat and timeline.** In Find in thread: opening a message result with find on it, once Tam has decided; and drawing the rows back to a far match in batches, only if it freezes Tam's iPhone.
+- **Usage.** In the limits view: pooling a provider's accounts. In the chat: hiding the repeated limit lines while the usage limit banner is up.
+- **Voice input.** The first mic press recording straight away on the server's PC when no destination is picked. Testing the transcription model in use from the list of models, and trying the cloud services with a real key.
+- **Chat and timeline.** In Find in thread: opening a message result with find on it. Messages sent back to back drawn as one group, as in stock. Issue links in a message opening in the side panel.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
-- **Guest links.** The switch in Settings → Labs is saved but does nothing yet. They bring a guest's message waiting to be let in.
-- **Settings → Tools** (`ToolsSettingsPanel.tsx`), a page this client doesn't have. The MCP gateway row in Labs points to it.
+- **Guest links.** Not tried with a real link, which needs a T3 Connect tunnel: making and copying one, a guest joining, and sending or dismissing a guest's message and its files. Only the server's refusal was tried live.
+- **Settings → Tools** (`ToolsSettingsPanel.tsx`). Not tried with a real MCP server: signing in, including on a real iPhone, where the address has to be copied from the approval page and pasted back. Nor has a real agent raised the timeline's sign-in notice, or the card for a server it just added.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
 ## 4. Performance
 
-- **Jump into history.** Support `throughEntryId` history pages, which jump-to-row needs once the timeline is virtualized. See "History pages load older rows only".
-- **Virtualize the timeline.** The timeline window only grows as you scroll up, so a long thread scrolled back through keeps every row mounted: 162 MB of heap against stock's 60 MB in `docs/benchmarks.md`. When the next turn starts, the window collapses to the tail in one long task, 184 ms unthrottled and about 860 ms at 4× CPU. Prototype on [virtua](https://github.com/inokawa/virtua)'s Solid list first. Then rerun the benchmark's long-thread case and check by hand that treflex still matches stock in four cases: staying pinned to the bottom while streaming, Load earlier without a jump, jump-to-row, and a streaming row that grows. If virtua can't match stock in one of those, port `@legendapp/list` (MIT): its `src/core` is framework-free, and only its React container layer needs a Solid rewrite. Carry over T3 Code's `patches/@legendapp__list@3.7.2.patch` too.
+- **Lighter long threads: on by default.** Settings → Labs → "Lighter long threads" draws only the responses near the view (`TimelineSlot.tsx`), off by default and per device. It's on trial on Tam's iPhone. Once that passes, turn it on for everyone, drop the switch and the old path, and run `ThreadView.browser.test.tsx` once rather than for both. virtua and LegendList were ruled out because they place rows by estimated height from the top, so rows measured mid-scroll need scroll writes, which iOS drops or which stop a fling. With the switch off, a far jump (a link, Find, the minimap, Home) and "Load earlier" still draw every row on the way, about 1 s for 400 turns on a desktop PC; dropping the old path fixes that.
+- **Short threads cost more than in November.** The rise is real and has no single cause: see "Treflex since November" in `docs/benchmarks.md`. What could be trimmed, none of it measurable on a short thread by itself:
+  - `rowShiftGuard.ts` measures every sidebar row when their order may have changed.
+  - The settings pages and the pull request and issue panels load at start. Loading them when opened saves about 0.4 MB of heap and a twelfth of the start-up code.
+- **Actions that copy the whole replica for a few fields** (low priority). A `getData` in an action copies all it returns, so the fields should come from a selector through `select`. Those that run while a reply streams are fixed. What's left runs once per press or tab opened:
+  - `ThreadSession.ts`: `loadFamily`, and the sends and edits that read `Replica`.
+  - Find's own actions in `threadFind.ts`, `openThreadOf` in `threadJump.ts`, and `holdRows` in `Shell.ts`, which copies the sidebar's list when the pointer enters it.
+  - `Files.ts`, `GitWork.ts`, `limitRecovery.ts`, `newThreadWorkspace.ts`, `PullRequestsActions.ts`, `RuntimeRequest.ts`, `ScriptEdits.ts`, `SeveralModels.ts` and `Terminal.ts`.
 - **`RUN_WITH_ANCESTOR_OWNER` warnings when a thread opens** (low priority, dev only). `factsOf` in `TimelineResponse.tsx` makes a memo per timeline row with `runWithOwner(owner, …)` from inside another memo, and Solid warns once for each, about 124 times on one thread. The memos go when the response unmounts, so nothing leaks. The likely fix is an owner made up front with `createRoot(() => getOwner())`. The cost in a production build was judged small from reading the code, not measured.
 
 ## Waiting on treflex

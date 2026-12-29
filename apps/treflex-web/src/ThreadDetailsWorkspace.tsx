@@ -306,7 +306,7 @@ export function WorkspaceControl(props: {
   );
 }
 
-const COMMAND_LABELS = {
+export const LAYOUT_COMMAND_LABELS = {
   create: "Runs when a worktree thread starts, and when its folder is restored",
   remove: "Runs when a thread's worktree is removed",
 };
@@ -337,7 +337,7 @@ export function LayoutApprovalDialog() {
                     {(command) => (
                       <div class="flex min-w-0 flex-col gap-1">
                         <span class="text-xs text-muted-foreground">
-                          {COMMAND_LABELS[command.Kind]}
+                          {LAYOUT_COMMAND_LABELS[command.Kind]}
                         </span>
                         <pre class="max-h-48 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
                           {command.Command}

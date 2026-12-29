@@ -4,13 +4,14 @@ import Environment, { openThreadLink } from "./Environment";
 import type { IReplyRecord } from "./reply";
 import { toastManager } from "./ui/toastStore";
 
-/** Asks the thread's timeline to scroll to one of its replies. */
+/** Asks the thread's timeline to go to one of its replies, loading back to it where it has to. */
 export const SHOW_REPLY_EVENT = "treflex:show-reply";
 
 export interface IShowReply {
   ThreadId: string;
   RowId: string;
-  /** Set by the timeline that has it. */
+  MessageId: string;
+  /** Set by the timeline that has the thread. */
   Shown: boolean;
 }
 
@@ -21,7 +22,12 @@ export function useShowReply() {
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   return ({ citation, itemId }: Pick<IReplyRecord, "citation" | "itemId">) => {
-    const request: IShowReply = { ThreadId: citation.threadId, RowId: itemId, Shown: false };
+    const request: IShowReply = {
+      ThreadId: citation.threadId,
+      RowId: itemId,
+      MessageId: citation.messageId,
+      Shown: false,
+    };
     window.dispatchEvent(new CustomEvent(SHOW_REPLY_EVENT, { detail: request }));
     if (request.Shown) return;
     const { EnvironmentId, Local, Replica } = environmentState();
@@ -33,8 +39,8 @@ export function useShowReply() {
     else
       toastManager.add({
         type: "info",
-        title: "That response isn't loaded here",
-        description: "Load earlier messages to see it.",
+        title: "That response isn't here",
+        description: "Its thread is deleted, or on another machine.",
       });
   };
 }

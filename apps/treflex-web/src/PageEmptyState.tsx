@@ -9,6 +9,7 @@ export function PageEmptyState(props: {
   title: string;
   description: string;
   class?: string;
+  children?: JSX.Element;
 }) {
   return (
     <div
@@ -19,17 +20,20 @@ export function PageEmptyState(props: {
         <h2 class="text-sm font-semibold text-foreground">{props.title}</h2>
         <p class="text-balance text-sm text-muted-foreground">{props.description}</p>
       </div>
+      {props.children}
     </div>
   );
 }
 
 /** Equal hint tiles in a row under an empty state. */
-export function PageEmptyTiles(props: { title: string; children: JSX.Element }) {
+export function PageEmptyTiles(props: { title?: string; class?: string; children: JSX.Element }) {
   return (
-    <div class="flex w-full flex-col gap-2 text-left">
-      <h3 class="flex min-h-7 items-center text-sm font-normal text-muted-foreground">
-        {props.title}
-      </h3>
+    <div class={`flex w-full flex-col gap-2 text-left ${props.class ?? ""}`}>
+      <Show when={props.title}>
+        <h3 class="flex min-h-7 items-center text-sm font-normal text-muted-foreground">
+          {props.title}
+        </h3>
+      </Show>
       <div class="grid gap-3 sm:auto-cols-fr sm:grid-flow-col">{props.children}</div>
     </div>
   );

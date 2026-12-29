@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { dragSidebarWidth, shownSidebarWidth } from "./sidebarWidth";
+import { dragSidebarWidth, shownSidebarWidth, sidebarMinWidth } from "./sidebarWidth";
 
 describe("the sidebar's width", () => {
   it("shows the stored width or the default, within the bounds the viewport leaves", () => {
@@ -19,5 +19,22 @@ describe("the sidebar's width", () => {
     expect(drag(256, 2000)).toBe(960);
     expect(drag(300, 500, 1000)).toBe(300);
     expect(drag(500, 400, 1000)).toBe(400);
+  });
+
+  it("needs more room for a larger interface font, and no less for a smaller one", () => {
+    const largest = sidebarMinWidth(20);
+    expect(sidebarMinWidth(12)).toBe(208);
+    expect(shownSidebarWidth(null, 1600, largest)).toBe(260);
+    expect(shownSidebarWidth(null, 800, largest)).toBe(260);
+    expect(shownSidebarWidth(300, 1600, largest)).toBe(300);
+    expect(
+      dragSidebarWidth({
+        Current: 300,
+        Next: 220,
+        MinWidth: largest,
+        ViewportWidth: 1600,
+        LayoutWidth: 1600,
+      }),
+    ).toBe(260);
   });
 });

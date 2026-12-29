@@ -780,13 +780,13 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
   return (
     <Show
       when={props.instances.length > 0}
-      fallback={<p class="m-0 text-[13px] text-muted-foreground">No limits reported.</p>}
+      fallback={<p class="m-0 text-[0.8125rem] text-muted-foreground">No limits reported.</p>}
     >
       <div class="flex flex-col gap-3">
         <For each={props.instances}>
           {(instance) => (
             <section class="flex flex-col gap-2">
-              <h2 class="m-0 flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+              <h2 class="m-0 flex items-center gap-1.5 text-[0.75rem] font-medium text-muted-foreground">
                 <ProviderIcon
                   driver={instance.Pool.driver}
                   size={12}
@@ -798,7 +798,7 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
               <For each={displayLimitWindows(instance.Pool)}>
                 {(window) => (
                   <div class="flex flex-col gap-1">
-                    <span class="flex items-baseline gap-2 text-[13px]">
+                    <span class="flex items-baseline gap-2 text-[0.8125rem]">
                       <span class="min-w-0 flex-1 truncate">{window.label}</span>
                       <span class="font-medium tabular-nums">
                         {limitShare(window.remainingPercent, showUsed())}
@@ -816,7 +816,7 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
                         }}
                       />
                     </span>
-                    <span class="text-[11px] text-muted-foreground">
+                    <span class="text-[0.6875rem] text-muted-foreground">
                       {windowResets(window, props.now)}
                     </span>
                   </div>
@@ -857,7 +857,7 @@ export function UsageLimits(props: { config: ILimitSources }) {
           quotaSources().length === 0
         }
       >
-        <p class="m-0 px-4 text-[13px] text-muted-foreground">
+        <p class="m-0 px-4 text-[0.8125rem] text-muted-foreground">
           No provider on the selected environments reports subscription limits.
         </p>
       </Show>

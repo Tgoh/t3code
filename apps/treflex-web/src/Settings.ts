@@ -11,6 +11,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ServerSettings,
   sessionGrantsScope,
   type UsageAccessRequest,
   worstHostPressureLevel,
@@ -111,6 +112,7 @@ import { applyTerminalLook } from "./Terminal";
 import type { INotificationMode } from "./threadNotifications";
 import { closeDetailsPopover, followCheckout } from "./ThreadSession";
 import type { ITimestampFormat } from "./timestamps";
+import { followServers, getDefaultToolsPage, type IToolsPage } from "./ToolsPage";
 import {
   getDefaultUsagePage,
   type IUsagePage,
@@ -256,6 +258,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!access && local.AccessPage !== null) local.AccessPage = null;
   const devices = view?.Kind === "settings" && view.Page === "devices";
   if (!devices && local.DevicesPage !== null) local.DevicesPage = null;
+  const tools = view?.Kind === "settings" && view.Page === "tools";
+  if (!tools && local.ToolsPage !== null) local.ToolsPage = null;
   if (view?.Kind !== "workflows" && local.WorkflowsPage !== null) local.WorkflowsPage = null;
   if (view?.Kind === "workflows" && local.WorkflowsPage === null) {
     local.WorkflowsPage = yield* entity<IWorkflowsPage>(
@@ -307,6 +311,10 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     local.DevicesPage = yield* entity<IDevicesPage>(getDefaultDevicesPage(draft.EnvironmentId));
     return true;
   }
+  if (tools && local.ToolsPage === null) {
+    local.ToolsPage = yield* entity<IToolsPage>(getDefaultToolsPage(draft.EnvironmentId));
+    return true;
+  }
   return false;
 }
 
@@ -316,6 +324,7 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
   yield* followWorkflows(draft, { Again: true });
+  yield* followTools(draft);
   const { AccessPage, DevicesPage, IssuesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
   if (IssuesPage?.Shown === true)
     yield* handOff(openIssues(IssuesPage, draft.Replica.Config !== null));
@@ -338,6 +347,14 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   }
   if (ArchivePage !== null) yield* handOff(loadArchived(ArchivePage));
 });
+
+/** Keeps the Tools page's lists in step with the settings that decide them. */
+export function* followTools(draft: IEnvironment): ActionGenerator {
+  const page = draft.Local.ToolsPage;
+  const settings = draft.Replica.Config?.settings;
+  if (page === null || settings === undefined) return;
+  yield* handOff(followServers(page, settings as unknown as ServerSettings));
+}
 
 /** Opens the Maintenance page's live reads once the server's config says which ones it has. */
 export function* followMaintenance(draft: IEnvironment): ActionGenerator {
@@ -510,6 +527,8 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
       return;
     case "settingsUpdated":
       reconcile(config.settings, event.payload.settings);
+      if (event.payload.telemetry !== undefined)
+        config.observability.telemetry = event.payload.telemetry;
       syncProviders(draft);
       return;
     case "environmentThemesUpdated":

@@ -331,20 +331,25 @@ function* closingIds(draft: IThreadPart): SelectorGenerator<string[]> {
   return session === undefined ? [] : (yield* closing(session.Terminal)).Ids;
 }
 
+/** The thread's shells on the server, or null until they're known. */
+function* serverShells(draft: ITerminal): SelectorGenerator<IServerTerminals | null> {
+  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
+  if (server === null) return null;
+  return {
+    SnapshotId: server.SnapshotId,
+    List: server.List.filter((held) => held.threadId === draft.ThreadId),
+  };
+}
+
 /**
  * Matches the drawer to the thread's shells on the server, less those in the right panel's tabs,
  * and returns the ones it added. The panel's tabs lose the shells the server dropped.
  */
 function* reconcile(draft: ITerminal): ActionGenerator<ITerminalShell[]> {
-  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
+  const server = yield* select(serverShells, draft);
   const launch = yield* select(terminalLaunch, draft);
   if (server === null || launch === null) return [];
-  const summaries = new Map(
-    server.List.filter((held) => held.threadId === draft.ThreadId).map((held) => [
-      held.terminalId,
-      held,
-    ]),
-  );
+  const summaries = new Map(server.List.map((held) => [held.terminalId, held]));
   const listed = [...summaries.keys()];
   const observed =
     draft.Observed?.SnapshotId === server.SnapshotId ? [...draft.Observed.TerminalIds] : null;

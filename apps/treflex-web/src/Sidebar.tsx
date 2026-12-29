@@ -177,8 +177,8 @@ const FOLDER_GROUP = "list-none [[data-folder-group]+&]:mt-3";
 const FOLDER_ROWS =
   "m-0 flex list-none flex-col gap-[5px] p-0 [&>li+li]:relative [&>li+li]:pl-3.5 [&>li+li]:before:absolute [&>li+li]:before:-top-[5px] [&>li+li]:before:bottom-0 [&>li+li]:before:left-3 [&>li+li]:before:w-px [&>li+li]:before:bg-sidebar-border [&>li:has(>[data-pinned])]:before:top-0 [&>li:has(>[data-pinned])]:before:left-[11px] [&>li:has(>[data-pinned])]:before:w-[3px] [&>li:has(>[data-pinned])]:before:rounded-[2px] [&>li:has(>[data-pinned])]:before:bg-success";
 const DRAG_GHOST =
-  "pointer-events-none fixed top-0 left-0 z-140 flex max-w-64 items-center gap-1.5 rounded-md border border-border bg-popover px-2.5 py-1 text-[13px] font-medium whitespace-nowrap text-foreground shadow-[0_10px_25px_-5px_rgb(0_0_0/20%)]";
-const SIDEBAR_ERROR = "mx-[18px] mt-0 mb-2 text-[12px] text-error-foreground";
+  "pointer-events-none fixed top-0 left-0 z-140 flex max-w-64 items-center gap-1.5 rounded-md border border-border bg-popover px-2.5 py-1 text-[0.8125rem] font-medium whitespace-nowrap text-foreground shadow-[0_10px_25px_-5px_rgb(0_0_0/20%)]";
+const SIDEBAR_ERROR = "mx-4.5 mt-0 mb-2 text-[0.75rem] text-error-foreground";
 const COUNT = "ml-auto tabular-nums";
 
 function SectionHeader(props: {
@@ -804,7 +804,7 @@ const SidebarBody = () => {
           </Show>
           <SidebarToggle inSidebar />
           <span
-            class={`relative inline-flex items-baseline gap-1 text-[14px] font-medium tracking-tight ${stage().Art === null ? "text-foreground" : "text-white"}`}
+            class={`relative inline-flex items-baseline gap-1 text-[0.875rem] font-medium tracking-tight ${stage().Art === null ? "text-foreground" : "text-white"}`}
           >
             <T3Mark />
             <span
@@ -822,7 +822,7 @@ const SidebarBody = () => {
           </Show>
           <Show when={connection() !== "connected"}>
             <span
-              class={`relative ml-auto text-[12px] font-medium ${stage().Art === null ? "text-foreground" : "text-white"}`}
+              class={`relative ml-auto text-[0.75rem] font-medium ${stage().Art === null ? "text-foreground" : "text-white"}`}
             >
               {connection()}
             </span>
@@ -1096,7 +1096,7 @@ const SidebarBody = () => {
                           <li class={FOLDER_GROUP} role="presentation" data-folder-group>
                             <ul class={FOLDER_ROWS} role="presentation">
                               <li
-                                class="flex h-7 items-center gap-1.5 px-1.5 text-[13px] font-semibold text-sidebar-foreground"
+                                class="flex h-7 items-center gap-1.5 px-1.5 text-[0.8125rem] font-semibold text-sidebar-foreground"
                                 role="presentation"
                               >
                                 <ProjectBadge
@@ -1243,7 +1243,7 @@ const SidebarBody = () => {
                   </Show>
                 </Show>
                 <Show when={sections().Pinned.length === 0 && sections().Active.length === 0}>
-                  <li class="list-none px-2.5 py-2 text-[14px] text-muted-foreground">
+                  <li class="list-none px-2.5 py-2 text-[0.875rem] text-muted-foreground">
                     All clear.
                   </li>
                 </Show>

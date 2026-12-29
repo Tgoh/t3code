@@ -128,6 +128,7 @@ export const storedPreferences: IPreferences = {
   ProjectOrder: [],
   HiddenProjects: [],
   ProjectScope: [],
+  HiddenNavigation: [],
   SidebarCollapsed: false,
   SidebarWidth: null,
   ExplorerWidth: null,
@@ -142,6 +143,8 @@ export const storedPreferences: IPreferences = {
   RawAudio: null,
   CleanupGrant: null,
   DictationShortcut: null,
+  ResizeImages: true,
+  LightTimeline: false,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,
@@ -201,6 +204,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/sideChatForks")
   | typeof import("../Infrastructure/sourceControlEffects")
   | typeof import("../Infrastructure/sourceControlSettings")
+  | typeof import("../Infrastructure/toolsSettings")
   | typeof import("../Infrastructure/stashMemory")
   | typeof import("../Infrastructure/terminalFocus")
   | typeof import("../Infrastructure/terminalMemory")
@@ -298,6 +302,7 @@ export async function connect({
     Painted: null as IAppliedTheme | null,
     Themes: copy(NO_THEMES) as Pick<IThemes, "Chosen" | "Halves" | "Published">,
     AdoptedDefaults: { Theme: null, Appearance: null } as IAdoptedDefaults,
+    ThemeReset: false,
     /** The saved theme library, or null when the browser's can't be read. */
     Library: [] as readonly unknown[] | null,
     /** Whether the browser still takes what's stored. */
@@ -366,8 +371,14 @@ export async function connect({
     branchChanges: () => null,
     // An open thread and a new one read their project's t3.json, which this project doesn't have.
     readProjectFile: () => ({ Kind: "error", Message: "not found" }),
+    // A picked project's settings read these.
+    listFolders: () => [],
+    scanFolders: () => [],
+    layoutCommands: () => [],
     reportActivity: () => "sent",
-    // Opening the Usage, Archive or Source control page reads it.
+    // Opening the Usage, Archive, Tools or Source control page reads it.
+    listMcpServers: () => ({ enabled: true, servers: [] }),
+    listAgentMcpServers: () => ({ Data: [], Error: null }),
     scanSourceControl: () => ({ VersionControl: [], Hosts: [] }),
     listTrackers: () => ({ trackers: [], bindings: {} }),
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
@@ -457,6 +468,11 @@ export async function connect({
     adoptedDefaults: () => copy(device.AdoptedDefaults),
     storeAdoptedDefaults: (effect) => {
       Object.assign(device.AdoptedDefaults, effect.Adopted);
+    },
+    takeThemeReset: () => {
+      const reset = device.ThemeReset;
+      device.ThemeReset = false;
+      return reset;
     },
     storePublishedThemes: (effect) => {
       device.Themes.Published = copy(effect.Themes);

@@ -1,9 +1,9 @@
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useEntity, useProvider } from "treflex-solid";
 
-import { isCompactPrompt } from "./compaction";
 import { ChevronDown, ChevronUp } from "./icons";
 import {
+  drawnNear,
   hitStrip,
   markCount,
   markOf,
@@ -16,9 +16,10 @@ import {
   topPercent,
   turnPreview,
 } from "./minimap";
-import OpenThread, { isRowVisible, timelineItem } from "./OpenThread";
-import { repeatsAnswer } from "./timelineLayout";
+import OpenThread, { timelineItem } from "./OpenThread";
+import { showsUserMessage } from "./timelineLayout";
 import { Button } from "./ui/Button";
+import { rootFontSize } from "./ui/rootFontSize";
 
 const MARK =
   "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-in-view:after:opacity-100";
@@ -58,17 +59,7 @@ export function TimelineMinimap(props: {
   const messages = createMemo<readonly string[]>(
     () => {
       const ids = props.ids;
-      return untrack(() =>
-        ids.filter((id) => {
-          const item = itemAt(id);
-          return (
-            item?.type === "user_message" &&
-            isRowVisible(threadState(), id) &&
-            !isCompactPrompt(item) &&
-            !repeatsAnswer(item, itemAt, ids, () => ids)
-          );
-        }),
-      );
+      return untrack(() => ids.filter((id) => showsUserMessage(threadState(), id, ids)));
     },
     { equals: sameIds },
   );
@@ -91,19 +82,19 @@ export function TimelineMinimap(props: {
     const rendered = [
       ...props.content().querySelectorAll<HTMLElement>("[data-user-message]"),
     ].filter((element) => indices().has(element.dataset.userMessage!));
-    const first = rendered[0];
-    if (first === undefined) setPlace(null);
-    else
-      setPlace(
-        minimapPlace(
-          rendered.map((element) => {
-            const box = element.getBoundingClientRect();
-            return { Top: box.top - top, Bottom: box.bottom - top };
-          }),
-          indices().get(first.dataset.userMessage!)!,
-          scroller.clientHeight,
-        ),
-      );
+    const drawn = drawnNear(
+      rendered.map((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          Index: indices().get(element.dataset.userMessage!)!,
+          Top: box.top - top,
+          Bottom: box.bottom - top,
+        };
+      }),
+      scroller.clientHeight,
+    );
+    const first = drawn[0];
+    setPlace(first === undefined ? null : minimapPlace(drawn, first.Index, scroller.clientHeight));
     setAtEnd(-scroller.scrollTop <= 1);
   };
   const measure = () => {
@@ -144,7 +135,9 @@ export function TimelineMinimap(props: {
     };
   });
 
-  const height = () => railHeight(messages().length, geometry()?.Height ?? 0);
+  const height = createMemo(() =>
+    railHeight(messages().length, geometry()?.Height ?? 0, rootFontSize()),
+  );
   const marks = () => markCount(messages().length, height());
   const active = () => {
     const held = pointed();

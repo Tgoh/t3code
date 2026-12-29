@@ -1,3 +1,4 @@
+import { resolveEventKeys } from "@t3tools/shared/keybindingMatching";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   children as resolveChildren,
@@ -13,11 +14,12 @@ import {
   Switch as SolidSwitch,
 } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { AboutSettings } from "./AboutSettings";
 import { AccessSettings } from "./AccessSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
-import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
+import { ArchivedThreads } from "./ArchivedThreads";
 import { ProjectBadge } from "./brand";
 import { DefaultActions } from "./DefaultActions";
 import {
@@ -33,9 +35,8 @@ import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
 import { serverStage, themeShowsArt } from "./environmentIdentity";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
-import { paintedTheme } from "./Preferences";
+import { paintedTheme, setSeparateFonts } from "./Preferences";
 import * as Icons from "./icons";
-import type { IWireArchivedShell } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
 import { KeybindingsSettings } from "./KeybindingsSettings";
 import { LabsNotice } from "./LabsNotice";
@@ -43,8 +44,15 @@ import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { MaintenanceSettings } from "./MaintenanceSettings";
 import { ModelSetting, ModelSettingNote } from "./ModelSetting";
+import {
+  type INavigationEntry,
+  NAVIGATION_ENTRIES,
+  showNavigation,
+  shownNavigation,
+} from "./navigationEntries";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import { ProjectIconRow } from "./ProjectIconSettings";
+import { ProjectRepositories, ProjectWorktreeLayout } from "./ProjectRepositories";
 import { ChooseProject, ProjectCheckouts, ProjectDefaults } from "./ProjectSections";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
@@ -64,22 +72,21 @@ import {
   RETENTION_OFF,
   rowDescription,
   selectOptions,
+  PROMPT_FONT_ID,
   rowReset,
-  searchSettings,
   SETTINGS_SECTIONS,
   settingsNavId,
   settingsPageOf,
-  settingsSearchItems,
   shownRows,
+  TERMINAL_FONT_ID,
   unsupportedNote,
 } from "./settingsPages";
+import { searchSettings, settingsSearchItems } from "./settingsSearch";
 import Shell from "./Shell";
 import { SidebarToggle } from "./Sidebar";
-import { ThreadConfirmDialog } from "./ThreadCard";
 import { isNotificationMode } from "./threadNotifications";
-import { relativeTimeAgo } from "./timestamps";
 import { Badge } from "./ui/Badge";
-import { Button, buttonVariants, InlineButton } from "./ui/Button";
+import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import {
   Combobox,
@@ -94,6 +101,7 @@ import { DraftInput } from "./ui/DraftInput";
 import { Input } from "./ui/Input";
 import { Kbd } from "./ui/Kbd";
 import {
+  MenuCheckboxItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -104,39 +112,35 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./u
 import { Presence } from "./ui/Presence";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/Sidebar";
-import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
-import { copyText } from "./clipboard";
+import { SIDEBAR_SHEET_QUERY } from "./viewport";
 import { Switch } from "./ui/Switch";
 import { Textarea } from "./ui/Textarea";
 import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
+import { TelemetrySettings } from "./TelemetrySettings";
+import { ToolsSettings } from "./ToolsSettings";
 import { TypographySettings } from "./TypographySettings";
 import { MicrophoneSettings } from "./MicrophoneSettings";
 import { EngineRows } from "./SpeechSettings";
 import { VoiceSetup } from "./VoiceSettings";
-import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
+import { currentProjectId, projectCommand } from "./Environment";
 import {
   chooseNotificationMode as chooseNotificationModeAction,
-  confirmThreadDelete,
   openView,
   saveServerSettings,
   writeSetting,
 } from "./Settings";
-import { minute } from "./Infrastructure/clock";
-
-const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
 const SCOPE_SEARCH_THRESHOLD = 6;
 const ALL_PROJECTS = "";
 const ALL_PROJECTS_LABEL = "All projects";
 
-const loading = "m-0 px-4 text-[13px] text-muted-foreground";
-const note = "m-0 px-4 text-[13px] text-muted-foreground [&_code]:text-[12px]";
-const titleIcon = "inline-flex items-center gap-2 [&>svg]:size-4";
-const mutedValue = "text-[13px] text-muted-foreground";
-const toolbar = "flex flex-wrap items-center gap-2 px-4 text-[14px]";
+const loading = "m-0 px-4 text-[0.8125rem] text-muted-foreground";
+const note = "m-0 px-4 text-[0.8125rem] text-muted-foreground [&_code]:text-[0.75rem]";
+const mutedValue = "text-[0.8125rem] text-muted-foreground";
+const toolbar = "flex flex-wrap items-center gap-2 px-4 text-[0.875rem]";
 const rowSelect = "w-full md:w-auto md:min-w-44";
 const descriptionLink = "cursor-pointer text-inherit underline underline-offset-2";
 
@@ -148,7 +152,11 @@ export function SettingsView(props: { page: string }) {
   const label = () => settingsPageOf(page())?.Label ?? "";
   // Null follows the open thread's project.
   const [projectScope, setProjectScope] = createSignal<string | null>(null);
+  const [keybindingJumps, setKeybindingJumps] = createSignal(0);
   const scopeTo = (item: ISettingsSearchItem) => {
+    if (item.Page === "keybindings") setKeybindingJumps((held) => held + 1);
+    if (item.Id === PROMPT_FONT_ID || item.Id === TERMINAL_FONT_ID)
+      void dispatch(setSeparateFonts, environment, true);
     if (item.Page !== "projects") return;
     if (item.Id === DEFAULT_ACTIONS_ID) setProjectScope(ALL_PROJECTS);
     else setProjectScope((held) => (held === ALL_PROJECTS ? null : held));
@@ -172,7 +180,7 @@ export function SettingsView(props: { page: string }) {
           <Icons.X />
         </Button>
       </PageHeader>
-      <div class="flex min-h-0 flex-1">
+      <div class="relative flex min-h-0 flex-1">
         <SettingsNav page={settingsNavId(page())} onOpen={scopeTo} />
         <div class="min-w-0 flex-1 overflow-y-auto" data-settings-page-scroll>
           <div
@@ -189,6 +197,7 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={page() === "general"}>
                 <Sections sections={SETTINGS_SECTIONS.general} />
+                <TelemetrySettings />
               </Match>
               <Match when={page() === "chat"}>
                 <Sections sections={SETTINGS_SECTIONS.chat} />
@@ -237,10 +246,10 @@ export function SettingsView(props: { page: string }) {
                 </Shell>
               </Match>
               <Match when={page() === "keybindings"}>
-                <KeybindingsSettings />
+                <KeybindingsSettings jumps={keybindingJumps()} />
               </Match>
               <Match when={environmentState().Local.ArchivePage} keyed>
-                {(archive) => <ArchivedPage state={archive} />}
+                {(archive) => <ArchivedThreads state={archive} />}
               </Match>
               <Match when={environmentState().Local.ScheduledTasksPage} keyed>
                 {(tasks) => <ScheduledTasksSettings state={tasks} />}
@@ -250,6 +259,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.DevicesPage} keyed>
                 {(devices) => <DevicesSettings state={devices} />}
+              </Match>
+              <Match when={environmentState().Local.ToolsPage} keyed>
+                {(tools) => <ToolsSettings state={tools} />}
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}
@@ -267,7 +279,7 @@ export function SettingsView(props: { page: string }) {
                 <SecretsSettings />
               </Match>
               <Match when={page() === "about"}>
-                <AboutPage />
+                <AboutSettings />
               </Match>
             </SolidSwitch>
           </div>
@@ -282,6 +294,25 @@ const SNOOZE_SECTION_INDEX = SETTINGS_SECTIONS.threads.findIndex(
 );
 
 const SEARCH_ITEMS = settingsSearchItems();
+const RESULTS_ID = "settings-search-results";
+const resultId = (index: number) => `settings-search-result-${index}`;
+
+/** Where Ctrl+F and "/" stay with what has the focus. */
+const OWN_KEYS =
+  '[role="dialog"], [aria-modal="true"], [data-slot$="popup"], [data-keybinding-capture]';
+
+// Follows handleKeyDown in SettingsSidebarNav.tsx.
+function isSearchShortcut(event: KeyboardEvent): boolean {
+  if (event.altKey) return false;
+  const keys = resolveEventKeys(event);
+  if (event.metaKey || event.ctrlKey) return keys.has("f") && !event.shiftKey;
+  const target = event.target;
+  const typing =
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  // A German layout types "/" with Shift, where others type "?" on that key.
+  return keys.has("/") && (event.key === "/" || !event.shiftKey) && !typing;
+}
 
 function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) => void }) {
   const environment = useProvider(Environment);
@@ -302,8 +333,23 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
   const results = createMemo(() => searchSettings(items(), query()));
   const searching = () => query().trim() !== "";
   const [searchBox, setSearchBox] = createSignal<HTMLInputElement>();
+  // On a narrow window the nav is a rail of icons, and searching spreads it over the page.
+  const [compactOpen, setCompactOpen] = createSignal(false);
+  let compactButton: HTMLButtonElement | undefined;
+  const clearSearch = () => {
+    setQuery("");
+    setActive(0);
+    searchBox()?.focus();
+  };
+  const focusSearch = () => {
+    setCompactOpen(true);
+    flush();
+    searchBox()?.focus();
+    searchBox()?.select();
+  };
   const open = (item: ISettingsSearchItem) => {
     setQuery("");
+    setCompactOpen(false);
     props.onOpen(item);
     const loaded = item.Page === "providers" ? loadProvidersSettings() : null;
     void dispatch(openView, environment, { Kind: "settings", Page: item.Page })
@@ -314,23 +360,64 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
       });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    const target = event.target as HTMLElement | null;
-    const editing =
-      target !== null &&
-      (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-    if (event.key === "/" && !editing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      searchBox()?.focus();
-    }
+    if (event.defaultPrevented || event.isComposing) return;
+    if (!isSearchShortcut(event)) return;
+    if (event.target instanceof Element && event.target.closest(OWN_KEYS) !== null) return;
+    event.preventDefault();
+    focusSearch();
+  };
+  const onNavKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    if (query() !== "") clearSearch();
+    else if (compactOpen() && window.matchMedia(SIDEBAR_SHEET_QUERY).matches) {
+      setCompactOpen(false);
+      flush();
+      compactButton?.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
   };
   document.addEventListener("keydown", onKeyDown);
   onCleanup(() => document.removeEventListener("keydown", onKeyDown));
   return (
     <nav
-      class="flex w-60 flex-none flex-col gap-4 overflow-y-auto border-r px-2 py-3 max-md:w-14 max-md:overflow-x-hidden"
+      class={`flex w-60 flex-none flex-col gap-4 overflow-y-auto border-r px-2 py-3 max-md:overflow-x-hidden ${
+        compactOpen()
+          ? "max-md:absolute max-md:inset-y-0 max-md:start-0 max-md:z-10 max-md:w-full max-md:bg-background"
+          : "max-md:w-14"
+      }`}
       aria-label="Settings pages"
+      onKeyDown={onNavKeyDown}
+      onFocusOut={(event) => {
+        // Opening the search removes its own button, which isn't leaving the nav.
+        if (event.target === compactButton) return;
+        const next = event.relatedTarget;
+        if (!searching() && !(next instanceof Node && event.currentTarget.contains(next)))
+          setCompactOpen(false);
+      }}
+      onMouseDown={(event) => {
+        // Safari doesn't focus a pressed button, so the blur would fold the nav before the click.
+        if (compactOpen() && event.target !== searchBox()) event.preventDefault();
+      }}
     >
-      <div class="flex h-8 items-center gap-2 rounded-lg pr-1 pl-2 text-muted-foreground focus-within:bg-accent hover:bg-accent max-md:hidden">
+      <Show when={!compactOpen()}>
+        <SidebarMenu class="md:hidden">
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              ref={(element) => {
+                compactButton = element;
+              }}
+              aria-label="Search settings"
+              onClick={focusSearch}
+            >
+              <Icons.Search />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </Show>
+      <div
+        class={`flex h-8 flex-none items-center gap-2 rounded-lg pr-1 pl-2 text-muted-foreground focus-within:bg-accent hover:bg-accent ${compactOpen() ? "" : "max-md:hidden"}`}
+      >
         <Icons.Search />
         <SidebarInput
           ref={setSearchBox}
@@ -346,13 +433,19 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
             setQuery(event.currentTarget.value);
             setActive(0);
           }}
+          aria-controls={searching() && results().length > 0 ? RESULTS_ID : undefined}
+          aria-activedescendant={
+            searching() && results()[active()] ? resultId(active()) : undefined
+          }
+          onFocus={() => setCompactOpen(true)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setQuery("");
-            if (!searching()) return;
+            if (!searching() || event.isComposing || event.keyCode === 229) return;
             const step = arrowStep(event.key);
             if (step !== null) {
               event.preventDefault();
-              setActive(stepHighlight(active(), results().length, step) ?? active());
+              const next = stepHighlight(active(), results().length, step) ?? active();
+              setActive(next);
+              document.getElementById(resultId(next))?.scrollIntoView({ block: "nearest" });
             }
             if (event.key === "Enter") {
               const item = results()[active()];
@@ -365,10 +458,7 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
             variant="ghost-muted"
             size="icon-micro"
             aria-label="Clear settings search"
-            onClick={() => {
-              setQuery("");
-              searchBox()?.focus();
-            }}
+            onClick={clearSearch}
           >
             <Icons.X class="size-3" />
           </Button>
@@ -378,16 +468,17 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
         <Show
           when={results().length > 0}
           fallback={
-            <p class="m-0 px-2 py-6 text-center text-[12px] text-muted-foreground" role="status">
+            <p class="m-0 px-2 py-6 text-center text-[0.75rem] text-muted-foreground" role="status">
               No settings found
             </p>
           }
         >
-          <SidebarMenu role="listbox" aria-label="Settings search results">
+          <SidebarMenu id={RESULTS_ID} role="listbox" aria-label="Settings search results">
             <For each={results()}>
               {(item, index) => (
                 <SidebarMenuItem role="presentation">
                   <SidebarMenuButton
+                    id={resultId(index())}
                     role="option"
                     aria-selected={index() === active() ? "true" : "false"}
                     tabindex={-1}
@@ -418,7 +509,9 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
             <div class="flex flex-col gap-0.5">
               <Show when={group.Group}>
                 {(title) => (
-                  <span class="px-2 py-1 text-[12px] font-medium text-muted-foreground max-md:hidden">
+                  <span
+                    class={`px-2 py-1 text-[0.75rem] font-medium text-muted-foreground ${compactOpen() ? "" : "max-md:hidden"}`}
+                  >
                     {title()}
                   </span>
                 )}
@@ -431,12 +524,18 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
                         aria-current={props.page === entry.Id ? "page" : undefined}
                         isActive={props.page === entry.Id}
                         disabled={!entry.Built}
-                        onClick={() =>
-                          dispatch(openView, environment, { Kind: "settings", Page: entry.Id })
-                        }
+                        onClick={() => {
+                          setCompactOpen(false);
+                          void dispatch(openView, environment, {
+                            Kind: "settings",
+                            Page: entry.Id,
+                          });
+                        }}
                       >
                         <Dynamic component={Icons[entry.Icon]} />
-                        <span class="truncate max-md:sr-only">{entry.Label}</span>
+                        <span class={`truncate ${compactOpen() ? "" : "max-md:sr-only"}`}>
+                          {entry.Label}
+                        </span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )}
@@ -452,11 +551,12 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
 
 const section = "flex flex-col gap-2.5";
 const sectionHead = "flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4";
-const sectionTitle = "m-0 text-[16px] font-semibold";
+const sectionTitle = "m-0 text-[1rem] font-semibold";
 
 export function SettingsSection(props: {
   title: string;
   icon?: JSX.Element;
+  titleAction?: JSX.Element;
   action?: JSX.Element;
   description?: string;
   plain?: boolean;
@@ -465,10 +565,13 @@ export function SettingsSection(props: {
   return (
     <section class={section}>
       <div class={sectionHead}>
-        <h2 class={`${sectionTitle} flex items-center gap-2`}>
-          {props.icon}
-          {props.title}
-        </h2>
+        <div class="flex min-w-0 items-center gap-1">
+          <h2 class={`${sectionTitle} flex items-center gap-2`}>
+            {props.icon}
+            {props.title}
+          </h2>
+          {props.titleAction}
+        </div>
         {props.action}
         <Show when={props.description}>
           {(text) => <p class="m-0 w-full text-xs text-muted-foreground">{text()}</p>}
@@ -502,9 +605,11 @@ export function SettingsRowFrame(props: {
     <div class={below() ? "px-4 pt-3.5" : "px-4 py-3.5"} data-setting-id={props.settingId}>
       <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 max-md:grid-cols-[minmax(0,1fr)]">
         <div>
-          <div class="flex flex-wrap items-center gap-2 text-[14px] font-medium">{props.title}</div>
+          <div class="flex flex-wrap items-center gap-2 text-[0.875rem] font-medium">
+            {props.title}
+          </div>
           <Show when={description()}>
-            <p class="mx-0 mt-0.5 mb-0 max-w-2xl text-[12px] leading-[1.45] text-muted-foreground">
+            <p class="mx-0 mt-0.5 mb-0 max-w-2xl text-[0.75rem] leading-[1.45] text-muted-foreground">
               {description()}
             </p>
           </Show>
@@ -534,7 +639,7 @@ function useHeld(): () => ISettingsHeld | null {
       Capabilities: config?.environment?.capabilities ?? null,
       Stage: serverStage(config?.environment?.serverVersion ?? null),
       ThemeShowsArt: themeShowsArt(painted().Id),
-      PanelAnimation: environmentState().Local.Preferences.PanelAnimation,
+      Preferences: environmentState().Local.Preferences,
     };
   };
 }
@@ -802,6 +907,8 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
         );
       case "model":
         return <ModelSetting settingKey={control.Key} title={props.row.Title} />;
+      case "navigation":
+        return <NavigationEntriesMenu hidden={props.held.Preferences.HiddenNavigation} />;
       case "textarea":
         return undefined;
     }
@@ -903,57 +1010,108 @@ function ThreadDetailsItemsRow() {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const visible = () => detailsVisibility(environmentState().Local.ClientSettings);
-  const count = () => DETAILS_ITEMS.filter((item) => visible()[item.Id]).length;
+  return (
+    <SettingsRowFrame
+      settingId="threadDetailsItems"
+      title={
+        <>
+          Thread details
+          <Show when={!isDefaultVisibility(visible())}>
+            <ResetButton
+              label="thread details"
+              onClick={() =>
+                void dispatch(writeSetting, environment, {
+                  Store: "client",
+                  Patch: RESET_DETAILS_ITEMS,
+                })
+              }
+            />
+          </Show>
+        </>
+      }
+      description="Choose what the thread details card shows. On the card, right-click for this list."
+      control={
+        <ChecklistMenu
+          label="Thread details"
+          on={DETAILS_ITEMS.filter((item) => visible()[item.Id]).length}
+          total={DETAILS_ITEMS.length}
+        >
+          <ThreadDetailsItemsMenu />
+        </ChecklistMenu>
+      }
+    />
+  );
+}
+
+/** A button that says how many of a list are on, and opens the list. */
+function ChecklistMenu(props: { label: string; on: number; total: number; children: JSX.Element }) {
   const [menu, setMenu] = createSignal<HTMLElement | null>(null);
   const toggle = (trigger: HTMLElement) => setMenu(menu() === null ? trigger : null);
   return (
     <>
-      <SettingsRowFrame
-        settingId="threadDetailsItems"
-        title={
-          <>
-            Thread details
-            <Show when={!isDefaultVisibility(visible())}>
-              <ResetButton
-                label="thread details"
-                onClick={() =>
-                  void dispatch(writeSetting, environment, {
-                    Store: "client",
-                    Patch: RESET_DETAILS_ITEMS,
-                  })
-                }
-              />
-            </Show>
-          </>
-        }
-        description="Choose what the thread details card shows. On the card, right-click for this list."
-        control={
-          <Button
-            variant="outline"
-            size="sm"
-            class="w-full sm:w-40"
-            aria-label={`Thread details: ${count()} of ${DETAILS_ITEMS.length} on`}
-            aria-haspopup="menu"
-            aria-expanded={menu() === null ? "false" : "true"}
-            onClick={(event) => toggle(event.currentTarget)}
-            onKeyDown={(event) => {
-              const trigger = event.currentTarget;
-              openMenuFromKeys(event, () => toggle(trigger));
-            }}
-          >
-            {count()} of {DETAILS_ITEMS.length} on
-            <Icons.ChevronDown aria-hidden="true" class="ms-auto" />
-          </Button>
-        }
-      />
+      <Button
+        variant="outline"
+        size="sm"
+        class="w-full sm:w-40"
+        aria-label={`${props.label}: ${props.on} of ${props.total} on`}
+        aria-haspopup="menu"
+        aria-expanded={menu() === null ? "false" : "true"}
+        onClick={(event) => toggle(event.currentTarget)}
+        onKeyDown={(event) => {
+          const trigger = event.currentTarget;
+          openMenuFromKeys(event, () => toggle(trigger));
+        }}
+      >
+        {props.on} of {props.total} on
+        <span class="ms-auto">
+          <Icons.ChevronDown aria-hidden="true" />
+        </span>
+      </Button>
       <Presence when={menu()} keyed>
         {(trigger) => (
           <MenuPopup anchor={trigger()} align="end" onClose={() => setMenu(null)}>
-            <ThreadDetailsItemsMenu />
+            {props.children}
           </MenuPopup>
         )}
       </Presence>
     </>
+  );
+}
+
+const NAVIGATION_ICONS: Partial<Record<INavigationEntry["Id"], typeof Icons.CircleDot>> = {
+  pullRequests: Icons.GitPullRequestArrow,
+  issues: Icons.CircleDot,
+};
+
+function NavigationEntriesMenu(props: { hidden: readonly string[] }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const shown = () => shownNavigation(props.hidden);
+  return (
+    <ChecklistMenu label="Navigation entries" on={shown().length} total={NAVIGATION_ENTRIES.length}>
+      <For each={NAVIGATION_ENTRIES}>
+        {(entry) => (
+          <MenuCheckboxItem
+            checked={shown().includes(entry)}
+            onCheckedChange={(checked) =>
+              void dispatch(writeSetting, environment, {
+                Store: "device",
+                Patch: { HiddenNavigation: showNavigation(props.hidden, [entry.Id], checked) },
+              })
+            }
+          >
+            <span class="flex items-center gap-2">
+              <Dynamic
+                component={NAVIGATION_ICONS[entry.Id]}
+                aria-hidden="true"
+                class="size-3.5 shrink-0 text-muted-foreground"
+              />
+              {entry.Label}
+            </span>
+          </MenuCheckboxItem>
+        )}
+      </For>
+    </ChecklistMenu>
   );
 }
 
@@ -1188,6 +1346,8 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
               />
             </SettingsSection>
             <ProjectDefaults project={current} />
+            <ProjectRepositories project={current} />
+            <ProjectWorktreeLayout project={current} />
             <ProjectCheckouts project={current} />
             <SettingsSection title="Danger">
               <SettingsRowFrame
@@ -1213,233 +1373,3 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
     </>
   );
 };
-
-type IArchivedThread = IWireArchivedShell["threads"][number];
-
-const ArchivedPageBody = () => {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  const environmentMinute = useSelect(minute, environment);
-  const environmentConfirmThreadDelete = useSelect(confirmThreadDelete, environment);
-  const page = useProvider(ArchivePage);
-  const pageState = useEntity(page);
-  const loading = useInFlight(loadArchived, () => pageState());
-  const command = (threadId: string, kind: "unarchive" | "delete") =>
-    void dispatch(archivedThreadCommand, environment, threadId, kind);
-  const groups = createMemo(() => {
-    const archived = pageState().Archived;
-    if (archived === null) return null;
-    const byProject = new Map<string, IArchivedThread[]>();
-    for (const thread of archived.threads) {
-      const held = byProject.get(thread.projectId) ?? [];
-      held.push(thread);
-      byProject.set(thread.projectId, held);
-    }
-    const stamp = (thread: IArchivedThread) => thread.archivedAt ?? thread.createdAt;
-    return [...byProject].map(([projectId, threads]) => ({
-      Project:
-        archived.projects.find((project) => project.id === projectId) ??
-        environmentState().Replica.Shell.Projects[projectId],
-      ProjectId: projectId,
-      Threads: threads.toSorted((left, right) => stamp(right).localeCompare(stamp(left))),
-    }));
-  });
-  const now = () => environmentMinute();
-  const [deleting, setDeleting] = createSignal<IArchivedThread | null>(null);
-  return (
-    <Show
-      when={groups()}
-      fallback={
-        <SettingsSection title="Archived threads">
-          <Show
-            when={pageState().Failed && !loading()}
-            fallback={
-              <SettingsRowFrame
-                title={
-                  <span class="inline-flex items-center gap-2">
-                    <Spinner size="sm" tone="muted" />
-                    Loading archived threads
-                  </span>
-                }
-                description="Checking connected environments."
-              />
-            }
-          >
-            <SettingsRowFrame
-              title={
-                <span class="inline-flex items-center gap-2">
-                  <Icons.Archive class="size-3.5 text-muted-foreground" />
-                  Could not load archived threads
-                </span>
-              }
-              description="Failed to load archived threads."
-            />
-          </Show>
-        </SettingsSection>
-      }
-    >
-      {(held) => (
-        <Show
-          when={held().length > 0}
-          fallback={
-            <SettingsSection title="Archived threads">
-              <SettingsRowFrame
-                title={
-                  <span class={titleIcon}>
-                    <Icons.Archive />
-                    No archived threads
-                  </span>
-                }
-                description="Archived threads will appear here."
-              />
-            </SettingsSection>
-          }
-        >
-          <For each={held()}>
-            {(group) => (
-              <SettingsSection title={group.Project?.title ?? "Unknown project"}>
-                <For each={group.Threads}>
-                  {(thread) => (
-                    <SettingsRowFrame
-                      title={thread.title}
-                      description={`Archived ${relativeTimeAgo(thread.archivedAt ?? thread.createdAt, now())} · Created ${relativeTimeAgo(thread.createdAt, now())}`}
-                      control={
-                        <span class="inline-flex gap-1.5">
-                          <Button
-                            variant="outline"
-                            size="icon-sm"
-                            aria-label="Unarchive"
-                            data-tip="Unarchive"
-                            onClick={() => command(thread.id, "unarchive")}
-                          >
-                            <Icons.ArchiveX class="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="destructive-outline"
-                            size="icon-sm"
-                            aria-label="Delete"
-                            data-tip="Delete"
-                            onClick={() =>
-                              environmentConfirmThreadDelete()
-                                ? setDeleting(thread)
-                                : command(thread.id, "delete")
-                            }
-                          >
-                            <Icons.Trash2 class="size-3.5" />
-                          </Button>
-                        </span>
-                      }
-                    />
-                  )}
-                </For>
-              </SettingsSection>
-            )}
-          </For>
-          <Presence when={deleting()} keyed>
-            {(held) => {
-              const thread = held();
-              return (
-                <ThreadConfirmDialog
-                  kind="delete"
-                  title={thread.title}
-                  onConfirm={() => command(thread.id, "delete")}
-                  onClose={() => setDeleting(null)}
-                />
-              );
-            }}
-          </Presence>
-        </Show>
-      )}
-    </Show>
-  );
-};
-const ArchivedPage = (props: { state: IArchivePage }) => {
-  return (
-    <ArchivePage value={props.state}>
-      <ArchivedPageBody />
-    </ArchivePage>
-  );
-};
-
-function AboutPage() {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  const version = () => environmentState().Replica.Config?.environment.serverVersion ?? null;
-  const [copied, setCopied] = createSignal(false);
-  return (
-    <>
-      <SettingsSection title="App">
-        <SettingsRowFrame
-          title={
-            <span class={titleIcon}>
-              Version
-              <Show when={version()}>
-                {(text) => (
-                  <code class="text-2xs font-medium">
-                    <InlineButton
-                      tone="muted"
-                      aria-label={`Copy version ${text()}`}
-                      data-tip={copied() ? "Copied" : "Copy version"}
-                      onClick={() => {
-                        void copyText(text()).then((done) => {
-                          if (done) setCopied(true);
-                          else {
-                            toastManager.add({
-                              type: "error",
-                              title: "Could not copy version",
-                              description: "Failed to copy version to the clipboard.",
-                            });
-                          }
-                        });
-                      }}
-                    >
-                      {text()}
-                    </InlineButton>
-                  </code>
-                )}
-              </Show>
-            </span>
-          }
-          description="Current version of the application."
-        />
-      </SettingsSection>
-      <SettingsSection title="Legal">
-        <SettingsRowFrame
-          title="Privacy policy"
-          description="How we handle your data, including the anonymous usage data T3 Code collects."
-          control={
-            <a
-              class={buttonVariants({ variant: "outline", size: "sm" })}
-              href={PRIVACY_POLICY_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              View policy
-            </a>
-          }
-        />
-        <SettingsRowFrame
-          settingId="openSourceLicenses"
-          title="Open source licenses"
-          description="Notices for dependencies, assets, and optional tools used by T3 Code."
-          control={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                void dispatch(openView, environment, {
-                  Kind: "settings",
-                  Page: "open-source-licenses",
-                })
-              }
-            >
-              View licenses
-            </Button>
-          }
-        />
-      </SettingsSection>
-    </>
-  );
-}

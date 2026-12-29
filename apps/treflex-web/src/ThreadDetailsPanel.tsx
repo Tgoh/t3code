@@ -124,8 +124,8 @@ const COMMIT_DIALOG_DESCRIPTION =
   "Review and confirm your commit. Leave the message blank to auto-generate one.";
 
 const STATUS_ROW =
-  "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
-const ERROR = "mx-2.5 mt-0.5 mb-1 text-[12px] text-error-foreground wrap-anywhere";
+  "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[0.8125rem] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
+const ERROR = "mx-2.5 mt-0.5 mb-1 text-[0.75rem] text-error-foreground wrap-anywhere";
 const NOTE = "m-0 px-2 py-1.5 text-xs";
 
 const actionContext = (status: VcsStatusResult | null): IActionContext => ({
@@ -267,7 +267,7 @@ function CommitDialog(props: {
           <DialogDescription>{COMMIT_DIALOG_DESCRIPTION}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-[12px] border border-border bg-[color-mix(in_srgb,var(--muted)_72%,transparent)] p-3 text-[14px]">
+          <div class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-[12px] border border-border bg-[color-mix(in_srgb,var(--muted)_72%,transparent)] p-3 text-[0.875rem]">
             <span class="text-muted-foreground">Branch</span>
             <span class="flex justify-between font-medium">
               {props.status.refName ?? "(detached HEAD)"}
@@ -282,7 +282,7 @@ function CommitDialog(props: {
                   <For each={files()}>
                     {(file) => (
                       <li class="flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-accent/50">
-                        <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[12px]">
+                        <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[0.75rem]">
                           <Checkbox
                             aria-label={`Include ${file.path}`}
                             checked={!excluded().has(file.path)}
@@ -1120,7 +1120,7 @@ export function DetailsSurface(props: {
         setCard(element);
         props.cardRef(element);
       }}
-      class={`grid w-[280px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-(--panel-animation-duration) in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.covered ? "opacity-0 transition-none!" : ""} ${props.inline ? "absolute top-[calc(--spacing(3)+var(--find-height,0px))] right-3 z-30 max-h-[calc(100%-24px-var(--find-height,0px))]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
+      class={`grid w-(--thread-details-panel-width) grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-(--panel-animation-duration) in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.covered ? "opacity-0 transition-none!" : ""} ${props.inline ? "absolute top-[calc(12px+var(--find-height,0px))] right-[12px] z-30 max-h-[calc(100%-24px-var(--find-height,0px))]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
       role="region"
       aria-label="Thread details"
       data-thread-details-card

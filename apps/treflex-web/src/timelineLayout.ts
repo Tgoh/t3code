@@ -15,7 +15,7 @@ import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import { isCompactPrompt } from "./compaction";
 import { embedOf } from "./embeds";
 import type { IWireTurnItem } from "./Infrastructure/wire";
-import type { IOpenThread } from "./OpenThread";
+import { type IOpenThread, isRowVisible, timelineItem } from "./OpenThread";
 import { attribution, fromItem } from "./userMessage";
 import { workEntryIsVisibleInGroup, workLogEntryIsToolLike, workLogEntry } from "./workLog";
 
@@ -185,6 +185,18 @@ export function repeatsAnswer(
   };
   const question = questionIn(responseIds) ?? questionIn(timeline());
   return question !== undefined && question.runId === item.runId;
+}
+
+/** Whether a row shows as a message from the user, rather than as nothing or as another row's part. */
+export function showsUserMessage(draft: IOpenThread, id: string, ids: readonly string[]): boolean {
+  const itemAt = (held: string) => timelineItem(draft, held);
+  const item = itemAt(id);
+  return (
+    item?.type === "user_message" &&
+    isRowVisible(draft, id) &&
+    !isCompactPrompt(item) &&
+    !repeatsAnswer(item, itemAt, ids, () => ids)
+  );
 }
 
 const NO_WORK = {

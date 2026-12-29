@@ -118,6 +118,7 @@ import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
 import type { IScheduledTasksPage } from "./ScheduledTasksPage";
 import type { ISourceControlPage } from "./SourceControlPage";
+import type { IToolsPage } from "./ToolsPage";
 import {
   getDefaultDrafts,
   hasContent,
@@ -171,6 +172,7 @@ import {
   applyNotificationMode,
   followDiagnostics,
   followMaintenance,
+  followTools,
   followUsageScan,
   followWorkflows,
   loadPages,
@@ -207,6 +209,7 @@ import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
 import { dropFind } from "./threadFind";
+import { loadPlace } from "./threadJump";
 import type { IThreadGroup } from "./threadGroups";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
@@ -330,6 +333,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     ScheduledTasksPage: IScheduledTasksPage | null;
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
+    ToolsPage: IToolsPage | null;
     WorkflowsPage: IWorkflowsPage | null;
     /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
     IssuesPage: IIssuesPage | null;
@@ -350,6 +354,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     FileDrafts: Record<string, IFileDraft>;
     /** Provider problems closed in any thread, by `providerStatusKey`, until the page reloads. */
     DismissedProviderStatuses: string[];
+    /** The server's time of the last sign-in to an MCP server from a thread, by `sessionSignInKey`. */
+    McpSignIns: Record<string, number>;
     /** What the prompt link opened last asks before it goes on. */
     LinkQuestion: ILinkQuestion | null;
   };
@@ -407,6 +413,7 @@ export function* newEnvironment(
     ScheduledTasksPage: null,
     AccessPage: null,
     DevicesPage: null,
+    ToolsPage: null,
     WorkflowsPage: null,
     IssuesPage: null,
     PullRequestsPage: null,
@@ -419,6 +426,7 @@ export function* newEnvironment(
     ClosedTabs: yield* storedClosedTabsEffect(),
     FileDrafts: {},
     DismissedProviderStatuses: [],
+    McpSignIns: {},
     LinkQuestion: null,
   });
   return yield* entity<IEnvironment>({
@@ -470,6 +478,7 @@ function* openTerminalList(draft: IEnvironment): ActionGenerator {
 export const init = action(function* init(draft: IEnvironment): ActionGenerator {
   yield* registerDataSource(draft, "Replica", draft.Replica);
   yield* registerDataSource(draft, "Selection", draft.Local);
+  yield* registerDataSource(draft, "Connection", draft);
   bind(draft, EnvironmentReceiver);
   yield* followDevice(draft);
   yield* followStash(draft);
@@ -1308,6 +1317,9 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   linkIssue: "Could not link the issue",
   unlinkIssue: "Could not unlink the issue",
   watchPullRequest: "Failed to change what the thread watches",
+  stopGuestShare: "Failed to stop sharing",
+  sendGuestMessage: "Failed to send the guest's message",
+  dismissGuestMessage: "Failed to dismiss the guest's message",
 };
 
 /**
@@ -1567,6 +1579,8 @@ const PROJECT_FAILURES: Partial<Record<IProjectCommand["Kind"], string>> = {
   unarchive: "Failed to unarchive project",
   rename: "Failed to rename project",
   icon: "Failed to update project icon",
+  trackFolder: "Failed to add folder",
+  untrackFolder: "Failed to remove folder",
   delete: "Failed to remove project",
 };
 
@@ -1984,6 +1998,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(checkWorkspace(session));
   },
+  *"Thread/Synchronized"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(loadPlace(session));
+  },
   *"Thread/WorkArrived"(draft) {
     yield* handOff(followPanels(draft));
   },
@@ -2230,6 +2248,7 @@ export const Config = action(function* Config(
     )
       yield* handOff(followDefaultTheme(draft));
     yield* followWorkflows(draft);
+    if (item.type === "snapshot" || item.type === "settingsUpdated") yield* followTools(draft);
     if (item.type === "snapshot") {
       yield* releaseLinks(draft);
       yield* followMaintenance(draft);

@@ -11,6 +11,6 @@ Run from the worktree root unless a step says otherwise, with no `VITE_HTTP_URL`
 5. From `apps/treflex-web`, seed the long thread once: `node bench/stream/seed.ts`. It runs 300 showcase turns (about 3,000 turn items, 40 minutes) and writes the thread id to `bench/stream/results/long-thread.json`.
 6. Run the benchmark: `node bench/stream/run.ts --runs 7`. It prints a line per run and the summary tables, and writes every run to `bench/stream/results/run-<time>.json`. `node bench/stream/summarize.ts <file>…` reprints the tables.
 
-Options: `--scenarios short,long`, `--throttles 1,4`, `--no-typing` to stream without typing into the composer, `--headed`, `--stock`/`--treflex` for other origins, `--base-dir` for another T3 home.
+Options: `--scenarios short,long`, `--throttles 1,4`, `--clients stock,treflex,slots` (`slots` is treflex with the Labs switch "Lighter long threads" on), `--no-typing` to stream without typing into the composer, `--headed`, `--stock`/`--treflex` for other origins, `--base-dir` for another T3 home.
 
 Nothing else may stream on that server during a run: a working thread changes what both clients render.

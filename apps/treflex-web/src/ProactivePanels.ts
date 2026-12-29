@@ -3,7 +3,14 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { turnChanges } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
-import { action, type ActionGenerator, getData, handOff, select } from "treflex";
+import {
+  action,
+  type ActionGenerator,
+  getData,
+  handOff,
+  select,
+  type SelectorGenerator,
+} from "treflex";
 
 import type { IEnvironment } from "./Environment";
 import { panelIsSheetEffect } from "./Infrastructure/panelLayout";
@@ -15,13 +22,7 @@ import {
   placePullRequest,
   threadPullRequests,
 } from "./LinkedPullRequests";
-import {
-  ACTIVE_RUN,
-  checkpointOfRun,
-  type IOpenThread,
-  newestRun,
-  repositoriesOfRun,
-} from "./OpenThread";
+import { ACTIVE_RUN, checkpointOfRun, newestRun, repositoriesOfRun } from "./OpenThread";
 import { pullRequestKey } from "./PullRequest";
 import { openSurface, shownSurface, SUBAGENTS_SURFACE, surfaceOf } from "./RightPanel";
 import { subagentOffers } from "./subagentsOverview";
@@ -93,19 +94,20 @@ function* offerSubagents(
     const front = Right.FrontId;
     openSurface(Right, { Kind: "subagents" });
     // Coming forward would take a side thread's message box away while it's typed in.
-    if (shown?.Kind === "thread" && !(yield* readsOnly(draft, shown.ThreadId)))
+    if (shown?.Kind === "thread" && !(yield* select(readsOnly(shown.ThreadId), draft)))
       Right.FrontId = front;
   }
   yield* panelFollowed(draft);
 }
 
-function* readsOnly(draft: IThreadSession, threadId: string): ActionGenerator<boolean> {
-  const replica = yield* getData(draft, "Replica");
-  const kind = sideThreadKindOf(
-    replica?.OpenThreads[threadId]?.Thread ?? replica?.Shell.Threads[threadId],
-  );
-  return kind !== null && sideThreadComposer(kind) === "read-only";
-}
+const readsOnly = (threadId: string) =>
+  function* readsOnly(draft: IThreadSession): SelectorGenerator<boolean> {
+    const replica = yield* getData(draft, "Replica");
+    const kind = sideThreadKindOf(
+      replica?.OpenThreads[threadId]?.Thread ?? replica?.Shell.Threads[threadId],
+    );
+    return kind !== null && sideThreadComposer(kind) === "read-only";
+  };
 
 function* offerPullRequests(
   draft: IThreadSession,
@@ -136,26 +138,25 @@ const DIFF_FILES = 3;
 const DIFF_LINES = 50;
 
 /** Whether a finished turn changed enough to show, or null while that isn't known. */
-function* turnWorthShowing(
-  draft: IThreadSession,
-  thread: IOpenThread,
-  runId: string,
-): ActionGenerator<boolean | null> {
-  const checkpoint = checkpointOfRun(thread, runId);
-  const repositories = yield* select((held: IOpenThread) => repositoriesOfRun(held, runId), thread);
-  if (repositories === null) {
-    if (checkpoint === undefined || checkpoint.status === "missing") return null;
-    const isRepo = draft.Details?.IsRepo ?? null;
-    if (isRepo === null) return null;
-    if (!isRepo || checkpoint.status !== "ready" || checkpoint.files.length === 0) return false;
-  }
-  const { totals } = turnChanges({
-    files: [],
-    ...checkpoint,
-    ...(repositories === null ? {} : { repositories }),
-  } as Parameters<typeof turnChanges>[0]);
-  return totals.count >= DIFF_FILES || totals.additions + totals.deletions >= DIFF_LINES;
-}
+const turnWorthShowing = (runId: string) =>
+  function* turnWorthShowing(draft: IThreadSession): SelectorGenerator<boolean | null> {
+    const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+    if (thread === undefined) return null;
+    const checkpoint = checkpointOfRun(thread, runId);
+    const repositories = yield* repositoriesOfRun(thread, runId);
+    if (repositories === null) {
+      if (checkpoint === undefined || checkpoint.status === "missing") return null;
+      const isRepo = draft.Details?.IsRepo ?? null;
+      if (isRepo === null) return null;
+      if (!isRepo || checkpoint.status !== "ready" || checkpoint.files.length === 0) return false;
+    }
+    const { totals } = turnChanges({
+      files: [],
+      ...checkpoint,
+      ...(repositories === null ? {} : { repositories }),
+    } as Parameters<typeof turnChanges>[0]);
+    return totals.count >= DIFF_FILES || totals.additions + totals.deletions >= DIFF_LINES;
+  };
 
 function* offerDiff(draft: IThreadSession, runId: string, choice: number): ActionGenerator {
   const { Offers } = draft;
@@ -188,18 +189,28 @@ function* followLinked(
   return true;
 }
 
+/** The thread's newest turn, or null while the thread or the server's config isn't loaded. */
+function* latestTurn(
+  draft: IThreadSession,
+): SelectorGenerator<{ Latest: { Id: string; Status: string } | null } | null> {
+  const replica = yield* getData(draft, "Replica");
+  const thread = replica?.OpenThreads[draft.ThreadId];
+  if (replica === undefined || replica.Config === null || thread?.Thread == null) return null;
+  const latest = newestRun(thread);
+  return { Latest: latest === null ? null : { Id: latest.id, Status: latest.status } };
+}
+
 /** Opens the panel on what the thread newly has to show, unless the person chose a tab since. */
 const followOffers = action(function* followOffers(
   draft: IThreadSession,
   enabled: boolean,
 ): ActionGenerator {
   const { Offers } = draft;
-  const replica = yield* getData(draft, "Replica");
-  const thread = replica?.OpenThreads[draft.ThreadId];
-  if (replica === undefined || replica.Config === null || thread?.Thread == null) return;
+  const turn = yield* select(latestTurn, draft);
+  if (turn === null) return;
 
-  const latest = newestRun(thread);
-  const running = latest !== null && ACTIVE_RUN.has(latest.status) ? latest.id : null;
+  const { Latest: latest } = turn;
+  const running = latest !== null && ACTIVE_RUN.has(latest.Status) ? latest.Id : null;
   Offers.Watch ??= {
     PullRequests: null,
     Subagents: null,
@@ -250,12 +261,12 @@ const followOffers = action(function* followOffers(
 
   const seenRun = before.RunId;
   const completed =
-    latest?.status === "completed" && (seenRun === undefined || seenRun === latest.id)
-      ? latest.id
+    latest?.Status === "completed" && (seenRun === undefined || seenRun === latest.Id)
+      ? latest.Id
       : null;
   const diffable = completed !== null && pullRequests === null;
   const worth =
-    diffable && !subagents.Active ? yield* turnWorthShowing(draft, thread, completed) : false;
+    diffable && !subagents.Active ? yield* select(turnWorthShowing(completed), draft) : false;
   if (worth === null || linkWaits || (diffable && subagents.Active)) {
     if (seenRun === undefined) delete watch.RunId;
     else watch.RunId = seenRun;

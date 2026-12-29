@@ -14,12 +14,12 @@ import { createPositionMemory, isSelectAllKey } from "./filePreview";
 import { PREVIEW_PAGE_ROWS } from "./largeText";
 import { rowTrack } from "./rowTrack";
 import { cleanupRef } from "./ui/cleanupRef";
+import { rootFontSize } from "./ui/rootFontSize";
 
 // Follows apps/web/src/components/files/VirtualTablePreview.tsx. One scroller moves both ways, with
 // a sticky header, where stock nests two. Past WIDE_COLUMNS a cell shows one line, so a row's height
 // needs no measuring of the columns that aren't mounted.
 
-const ROW_PX = 29;
 const WIDE_COLUMNS = 30;
 const SAMPLE_ROWS = 20;
 const MAX_PASSES = 12;
@@ -74,14 +74,17 @@ export function VirtualTable(props: {
   let measure: HTMLTableElement | undefined;
   const table = untrack(() => props.header !== null);
   const headerRows = table ? 1 : 0;
-  const headerPx = headerRows * ROW_PX;
+  const rem = rootFontSize();
+  // One line's height: the same calc(1.75rem+1px) the header and rows below are given.
+  const rowPx = 1.75 * rem + 1;
+  const headerPx = headerRows * rowPx;
   const wide = () => table && props.columns > WIDE_COLUMNS;
 
   const [size, setSize] = createSignal(
     { Width: 0, Height: 0 },
     { equals: (a, b) => a.Width === b.Width && a.Height === b.Height },
   );
-  const numberPx = () => Math.max(56, 16 + 8 * String(props.count).length);
+  const numberPx = () => Math.max(3.5, 1 + 0.5 * String(props.count).length) * rem;
   const available = () => size().Width - numberPx();
   const [measured, setMeasured] = createSignal<readonly number[] | null>(null);
   const evenPx = () => Math.max(128, Math.min(320, available() / Math.min(props.columns, 6)));
@@ -124,17 +127,17 @@ export function VirtualTable(props: {
   let shape = "";
 
   const view = () => Math.max(0, untrack(size).Height - headerPx);
-  const layout = () => rowTrack(untrack(() => props.count) - headerRows, view(), ROW_PX);
+  const layout = () => rowTrack(untrack(() => props.count) - headerRows, view(), rowPx);
   const rowElement = (row: number) =>
     content.querySelector<HTMLElement>(`[data-preview-row="${row}"]`);
-  const firstHeight = () => rowElement(untrack(range).First)?.offsetHeight || ROW_PX;
+  const firstHeight = () => rowElement(untrack(range).First)?.offsetHeight || rowPx;
   const inTail = () => untrack(range).First - headerRows === layout().MaxFirst;
   /** Track pixels for one pixel of the rows on screen, above the tail, where they're equal. */
-  const factor = () => (layout().Scale * ROW_PX) / firstHeight();
+  const factor = () => (layout().Scale * rowPx) / firstHeight();
   /** The track position `delta` pixels of rows away. */
   const travel = (delta: number) => {
     const { MaxFirst, Scale } = layout();
-    const tail = MaxFirst * Scale * ROW_PX;
+    const tail = MaxFirst * Scale * rowPx;
     const room = inTail() ? tail - exact : (tail - exact) / factor();
     if (inTail()) return delta < room ? tail + (delta - room) * factor() : exact + delta;
     return delta > room ? tail + delta - room : exact + delta * factor();
@@ -147,8 +150,8 @@ export function VirtualTable(props: {
   };
   const showRows = () => {
     const { MaxFirst, Scale } = layout();
-    const first = Math.min(MaxFirst, Math.floor(exact / Scale / ROW_PX)) + headerRows;
-    setRange({ First: first, End: first + Math.ceil(view() / ROW_PX) + 1 });
+    const first = Math.min(MaxFirst, Math.floor(exact / Scale / rowPx)) + headerRows;
+    setRange({ First: first, End: first + Math.ceil(view() / rowPx) + 1 });
     if (untrack(wide)) {
       const width = untrack(evenPx);
       const left = Math.max(0, Math.floor((scroller!.scrollLeft - untrack(numberPx)) / width));
@@ -158,9 +161,9 @@ export function VirtualTable(props: {
   };
   const place = () => {
     const { MaxFirst, Scale, Track } = layout();
-    const at = exact / Scale / ROW_PX;
+    const at = exact / Scale / rowPx;
     const top = inTail()
-      ? MaxFirst * Scale * ROW_PX
+      ? MaxFirst * Scale * rowPx
       : scroller!.scrollTop - (at % 1) * firstHeight();
     content.style.top = `${headerPx + top}px`;
     track.style.height = `${headerPx + (inTail() ? Math.max(Track, top + content.offsetHeight) : Track)}px`;
@@ -190,7 +193,7 @@ export function VirtualTable(props: {
     target.Tries += 1;
     const before = exact;
     if (element === null) {
-      scrollTo((Row - headerRows) * ROW_PX * layout().Scale);
+      scrollTo((Row - headerRows) * rowPx * layout().Scale);
       return true;
     }
     const bounds = element.getBoundingClientRect();
@@ -255,7 +258,7 @@ export function VirtualTable(props: {
       if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))
         return;
       if (Math.abs(factor() - 1) < 0.02) return;
-      const unit = event.deltaMode === 1 ? ROW_PX : event.deltaMode === 2 ? view() : 1;
+      const unit = event.deltaMode === 1 ? rowPx : event.deltaMode === 2 ? view() : 1;
       event.preventDefault();
       scrollBy(event.deltaY * unit);
     };
@@ -337,8 +340,8 @@ export function VirtualTable(props: {
       (event.shiftKey ? "Shift+" : "");
     if (modifiers !== "" && !SCROLL_KEYS.has(modifiers + event.key)) return;
     const deltas: Record<string, number> = {
-      ArrowDown: ROW_PX,
-      ArrowUp: -ROW_PX,
+      ArrowDown: rowPx,
+      ArrowUp: -rowPx,
       PageDown: view(),
       PageUp: -view(),
       " ": event.shiftKey ? -view() : view(),
@@ -419,7 +422,7 @@ export function VirtualTable(props: {
           if (Math.abs(at - exact) > 1) {
             const { MaxFirst, Scale } = layout();
             const end = event.currentTarget.scrollHeight - event.currentTarget.clientHeight;
-            exact = at >= end - 1 ? Math.max(at, MaxFirst * Scale * ROW_PX) : at;
+            exact = at >= end - 1 ? Math.max(at, MaxFirst * Scale * rowPx) : at;
           }
           update();
         }}
@@ -443,7 +446,7 @@ export function VirtualTable(props: {
           <Show when={table}>
             <div
               role="row"
-              class="sticky top-0 z-10 flex h-[29px] border-b border-border bg-background font-medium"
+              class="sticky top-0 z-10 flex h-[calc(1.75rem+1px)] border-b border-border bg-background font-medium"
             >
               <div
                 class="sticky left-0 z-10 shrink-0 border-r border-border bg-background"
@@ -477,7 +480,7 @@ export function VirtualTable(props: {
                     role={table ? "row" : undefined}
                     aria-rowindex={table ? index + 1 : undefined}
                     class={[
-                      "flex min-h-[29px]",
+                      "flex min-h-[calc(1.75rem+1px)]",
                       table ? "border-b border-border/60" : "font-mono",
                       table && index % 2 === 0 ? "bg-muted/30" : "",
                       revealRow() === index ? "bg-primary/10" : "",

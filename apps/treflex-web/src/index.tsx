@@ -34,6 +34,7 @@ import {
   refreshUsageRatesImpl,
   saveProviderInstanceImpl,
   saveSecretSettingsImpl,
+  setTelemetryTierImpl,
   storeClientSettingsImpl,
   storedClientSettings,
   storedClientSettingsImpl,
@@ -68,6 +69,7 @@ import {
   respondRequestImpl,
   answerSecretImpl,
   checkSecretImpl,
+  createGuestLinkImpl,
   storeSecretImpl,
   answerLinkImpl,
   answerFeedbackImpl,
@@ -180,6 +182,7 @@ import {
 import { terminalList } from "./Infrastructure/terminalList";
 import { terminalSession } from "./Infrastructure/terminalSession";
 import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
+import { toolsSettingsImplementations } from "./Infrastructure/toolsSettingsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { workflowImplementations, workflowRuns } from "./Infrastructure/workflowsImpl";
 import {
@@ -210,12 +213,14 @@ import {
 import {
   adoptedDefaultsImpl,
   readThemes,
+  resetThemeFromUrl,
   storeAdoptedDefaultsImpl,
   storedLibraryImpl,
   storedThemesImpl,
   storeLibraryImpl,
   storePublishedThemesImpl,
   storeThemeChoiceImpl,
+  takeThemeResetImpl,
 } from "./Infrastructure/themeStorage";
 import { setBroadcastMask } from "./broadcastMask";
 import { SYSTEM_DARK_QUERY } from "./colorScheme";
@@ -223,6 +228,7 @@ import { appliedTheme } from "./themes";
 import { getDefaultRoot, type IRoot, load } from "./Root";
 import { raiseCaughtError, ViewCrash } from "./ViewCrash";
 
+resetThemeFromUrl();
 await pairFromUrl();
 
 const runtime = createRuntime<IRoot>(getDefaultRoot("Root"), {
@@ -248,6 +254,7 @@ runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
 runtime.registerImplementation(checkSecretImpl);
+runtime.registerImplementation(createGuestLinkImpl);
 runtime.registerImplementation(storeSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
 runtime.registerImplementation(answerFeedbackImpl);
@@ -345,6 +352,9 @@ for (const settingsImpl of sourceControlSettingsImplementations) {
   runtime.registerImplementation(settingsImpl);
 }
 runtime.registerResourceType("windowReturn", windowReturn);
+for (const toolsImpl of toolsSettingsImplementations) {
+  runtime.registerImplementation(toolsImpl);
+}
 for (const maintenanceImpl of maintenanceImplementations) {
   runtime.registerImplementation(maintenanceImpl);
 }
@@ -429,6 +439,7 @@ runtime.registerImplementation(consumeResetCreditImpl);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);
 runtime.registerImplementation(changeKeybindingImpl);
+runtime.registerImplementation(setTelemetryTierImpl);
 runtime.registerImplementation(updateProviderImpl);
 runtime.registerImplementation(storedClientSettingsImpl);
 runtime.registerImplementation(storeClientSettingsImpl);
@@ -450,6 +461,7 @@ runtime.registerImplementation(storeLibraryImpl);
 runtime.registerImplementation(storePublishedThemesImpl);
 runtime.registerImplementation(adoptedDefaultsImpl);
 runtime.registerImplementation(storeAdoptedDefaultsImpl);
+runtime.registerImplementation(takeThemeResetImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);

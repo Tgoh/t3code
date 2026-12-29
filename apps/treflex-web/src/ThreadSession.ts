@@ -314,6 +314,7 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IThreadFind } from "./threadFind";
+import { arrive, stopJump } from "./threadJump";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import { type IShell, shellSynchronized, threadGroupsOn } from "./Shell";
 import type { IThreadGroup } from "./threadGroups";
@@ -324,6 +325,7 @@ import {
   serverFailure,
   unansweredFailure,
 } from "./Infrastructure/serverError";
+import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 import { typingElsewhereEffect } from "./Infrastructure/terminalFocus";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
@@ -346,6 +348,7 @@ import {
   type IThreadDetails,
   loadChanges,
   openDetails,
+  readFileScripts,
   refreshStatus,
 } from "./ThreadDetails";
 import {
@@ -372,6 +375,7 @@ declare module "treflex" {
   interface DataSourceRegistry {
     Replica: IReplica;
     Selection: ISelection;
+    Connection: IConnection;
   }
   interface MessageRegistry {
     "Thread/Started": { ThreadId: string };
@@ -442,6 +446,10 @@ export interface IReplica extends Entity<IReplica> {
   Terminals: IServerTerminals | null;
 }
 
+export interface IConnection {
+  Session: IEnvironmentSession;
+}
+
 export interface ISelection extends Entity<ISelection> {
   SelectedThreadId: string | null;
   ThreadSessions: Record<string, IThreadSession>;
@@ -456,6 +464,7 @@ export interface ISelection extends Entity<ISelection> {
     HiddenProjects: string[];
     ProjectScope: string[];
     SeparateFonts: boolean | null;
+    LightTimeline: boolean;
   };
   SystemDark: boolean;
   Themes: IThemes;
@@ -502,6 +511,14 @@ export interface IDetailsPanel {
   Fits: boolean;
   /** Lists every linked issue, not just the first. */
   AllIssues: boolean;
+}
+
+/** The response row at the top of the timeline's view, and how far its top sits from the view's. */
+export interface IReadingPlace {
+  RowId: string;
+  /** The row by the name the server pages history to. */
+  EntryId: string;
+  Offset: number;
 }
 
 export interface IThreadSession extends Entity<IThreadSession> {
@@ -597,11 +614,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   CodeWrap: Record<string, boolean>;
   /** The blocks switched to their other view, by block key: a diagram's code, or Markdown drawn. */
   SwitchedBlocks: Record<string, true>;
-  /**
-   * Where the reader left the timeline: the response row at the top of the view and how far its
-   * top sat from the view's top, or null at the end, which a return follows to the newest row.
-   */
-  Scroll: { RowId: string; Offset: number } | null;
+  /** Where the reader left the timeline, or null at the end, which a return follows as it grows. */
+  Scroll: IReadingPlace | null;
   /** Runtime error banners closed here, by `threadErrorKey`; a new error has a new key. */
   DismissedErrors: string[];
   /** Branch change notices closed here, by `movedBranchKey`. */
@@ -1823,16 +1837,18 @@ function* becomeThread(draft: IThreadSession): ActionGenerator {
   draft.NewThreadProjectId = null;
   delete draft.Group;
   draft.Workspace = null;
-  const shell = (yield* getData(draft, "Replica"))?.Shell;
-  if (!threadStarted(shell?.Threads[draft.ThreadId])) draft.Launched = true;
+  if (!(yield* select(startedInShell, draft))) draft.Launched = true;
   yield* storeDraft(draft);
   yield* publishToNearest(draft, "Thread/Started", { ThreadId: draft.ThreadId });
 }
 
+function* startedInShell(draft: IThreadSession): SelectorGenerator<boolean> {
+  return threadStarted((yield* getData(draft, "Replica"))?.Shell.Threads[draft.ThreadId]);
+}
+
 // Follows resolveDraftPromotionNavigationTarget in apps/web/src/composerDraftStore.ts.
 function* catchUpSend(draft: IThreadSession): ActionGenerator {
-  const shell = (yield* getData(draft, "Replica"))?.Shell;
-  if (draft.NewThreadProjectId !== null && threadStarted(shell?.Threads[draft.ThreadId]))
+  if (draft.NewThreadProjectId !== null && (yield* select(startedInShell, draft)))
     yield* becomeThread(draft);
   const held = draft.UnansweredSend;
   if (held === undefined || !(yield* select(heldSendShown, draft))) return;
@@ -2617,20 +2633,33 @@ export const settleQueuedEdits = action(function* settleQueuedEdits(
   if (!(yield* inFlight(queueAction, draft))) yield* endQueuedEdits(draft);
 });
 
+interface IEndedEdits {
+  Title: string;
+  Ended: { RunId: string; Message: ReturnType<typeof runMessage> }[];
+}
+
+/** The edits whose message left the queue, or null while the thread isn't loaded. */
+function* endedEdits(draft: IThreadSession): SelectorGenerator<IEndedEdits | null> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null) return null;
+  return {
+    Title: open.Thread.title,
+    Ended: Object.keys(draft.QueuedEdits)
+      .filter((runId) => open.Runs[runId]?.status !== "queued")
+      .map((runId) => ({ RunId: runId, Message: runMessage(open, runId) })),
+  };
+}
+
 // Follows the recovery in `openEdit` in apps/web/src/components/chat/useQueuedRunEdit.ts, and
 // recoverQueuedMessageEdit in queuedMessageEdit.ts beside it.
 function* endQueuedEdits(draft: IThreadSession): ActionGenerator {
-  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
-  if (open?.Thread == null) return;
-  const ended = Object.entries(draft.QueuedEdits).filter(
-    ([runId]) => open.Runs[runId]?.status !== "queued",
-  );
-  if (ended.length === 0) return;
-  const title = open.Thread.title;
-  for (const [runId, { Text, Original, Removed }] of ended) {
+  const edits = yield* select(endedEdits, draft);
+  if (edits === null || edits.Ended.length === 0) return;
+  const { Title: title } = edits;
+  for (const { RunId: runId, Message: message } of edits.Ended) {
+    const { Text, Original, Removed } = draft.QueuedEdits[runId]!;
     delete draft.QueuedEdits[runId];
     const files = takeQueuedFiles(draft, runId);
-    const message = runMessage(open, runId);
     const text =
       message === undefined ? Text : withoutReferences(Text, message, message.attachments);
     const changed =
@@ -3650,6 +3679,8 @@ export function* placeSession(
   const before = held.Place;
   if (before === place) return false;
   held.Place = place;
+  if (place === null) yield* stopJump(draft);
+  else if (before === null) yield* arrive(draft);
   // A thread beside the main one has no terminal drawer, so one moving there detaches first.
   if (place === null || before === "main") yield* handOff(detachThread(draft));
   if (place !== null) yield* handOff(reattachThread(draft));
@@ -3780,25 +3811,39 @@ export const followToolCall = action(function* followToolCall(
   const panel = diffOf(draft.Panels.Right);
   const { ToolCallId: itemId, ToolCall: held } = panel ?? {};
   if (panel?.Scope !== "tool-call" || itemId === undefined) return;
-  const threads = (yield* getData(draft, "Replica"))?.OpenThreads ?? {};
-  const own = threads[draft.ThreadId];
-  const thread = threads[panel.ThreadId];
-  const rolledBack = (runs: IOpenThread | undefined, runId: string | null | undefined) =>
-    runId != null && runs?.Runs[runId]?.status === "rolled_back";
-  if (
-    rolledBack(thread, held?.runId) ||
-    Object.values(own?.Subagents ?? {}).some(
-      (subagent) => subagent.childThreadId === panel.ThreadId && rolledBack(own, subagent.runId),
-    )
-  ) {
+  const { RolledBack, SettledAt } = yield* select(
+    toolCallNow(panel.ThreadId, itemId, held?.runId),
+    draft,
+  );
+  if (RolledBack) {
     yield* replaceDiff(draft, "branch");
     yield* storePanel(draft);
     return;
   }
-  const now = thread?.TurnItems[itemId];
-  if (held == null || now === undefined || UNSETTLED_ITEM.has(now.status)) return;
-  if (now.updatedAt !== held.updatedAt) yield* reloadDiff(draft);
+  if (held == null || SettledAt === null) return;
+  if (SettledAt !== held.updatedAt) yield* reloadDiff(draft);
 });
+
+/** Whether a tool call's turn was rolled back, and when the call last changed if it has finished. */
+const toolCallNow = (threadId: string, itemId: string, runId: string | null | undefined) =>
+  function* toolCallNow(
+    draft: IThreadSession,
+  ): SelectorGenerator<{ RolledBack: boolean; SettledAt: string | null }> {
+    const threads = (yield* getData(draft, "Replica"))?.OpenThreads ?? {};
+    const own = threads[draft.ThreadId];
+    const thread = threads[threadId];
+    const rolledBack = (runs: IOpenThread | undefined, id: string | null | undefined) =>
+      id != null && runs?.Runs[id]?.status === "rolled_back";
+    const item = thread?.TurnItems[itemId];
+    return {
+      RolledBack:
+        rolledBack(thread, runId) ||
+        Object.values(own?.Subagents ?? {}).some(
+          (subagent) => subagent.childThreadId === threadId && rolledBack(own, subagent.runId),
+        ),
+      SettledAt: item === undefined || UNSETTLED_ITEM.has(item.status) ? null : item.updatedAt,
+    };
+  };
 
 /** Compares the branch with another one; null goes back to the one the server picks. */
 export const compareDiffWith = action(function* compareDiffWith(
@@ -3897,11 +3942,14 @@ function* matchWhitespace(draft: IThreadSession, panel: IDiffPanel): ActionGener
   panel.Stale = true;
 }
 
+function* isSelected(draft: IThreadSession): SelectorGenerator<boolean> {
+  return (yield* getData(draft, "Selection"))?.SelectedThreadId === draft.ThreadId;
+}
+
 /** Reads the tab on screen if it's stale, and stops following Git status for a diff that isn't. */
 function* readShown(draft: IThreadSession): ActionGenerator {
   const { Right } = draft.Panels;
-  const selection = yield* getData(draft, "Selection");
-  const selected = selection?.SelectedThreadId === draft.ThreadId;
+  const selected = yield* select(isSelected, draft);
   const shown = selected ? shownSurface(Right) : null;
   const diff = diffOf(Right);
   if (diff !== null && shown?.Kind !== "diff") yield* unfollowDiff(diff);
@@ -4007,7 +4055,7 @@ export const followFileKind = action(function* followFileKind(
   yield* readShown(draft);
 });
 
-/** Tries again the file, folders and diff that couldn't be read while the server was out of reach. */
+/** Tries again what couldn't be read while the server was out of reach. */
 export const followReconnect = action(function* followReconnect(
   draft: IThreadSession,
 ): ActionGenerator {
@@ -4022,23 +4070,34 @@ export const followReconnect = action(function* followReconnect(
   }
   yield* readShown(draft);
   yield* handOff(checkWorkspace(draft));
+  if (draft.Details?.FileScripts === null) yield* handOff(readFileScripts(draft.Details));
   for (const panel of [draft.Panels.Right, draft.Panels.Dialog])
     if (panel.Tree !== null && shownTree(panel) !== null)
       yield* handOff(retryFailedFolders(panel.Tree));
 });
 
+/** The thread's project if it tracks folders. */
+function* trackingProject(
+  draft: IThreadSession,
+): SelectorGenerator<{ Id: string; Root: string } | null> {
+  const id = yield* projectId(draft);
+  const project = id === null ? undefined : (yield* getData(draft, "Replica"))?.Shell.Projects[id];
+  if (id === null || project === undefined || (project.trackedFolders?.length ?? 0) === 0)
+    return null;
+  return { Id: id, Root: project.workspaceRoot };
+}
+
 /** Reads which repositories the thread reaches, for a project that tracks folders. */
 function* reachRepositories(draft: IThreadSession, again = false): ActionGenerator {
   const cwd = yield* select(searchRoot, draft);
-  const id = yield* select(projectId, draft);
-  const project = id === null ? undefined : (yield* getData(draft, "Replica"))?.Shell.Projects[id];
-  if (cwd === null || id === null || (project?.trackedFolders?.length ?? 0) === 0) {
+  const project = yield* select(trackingProject, draft);
+  if (cwd === null || project === null) {
     delete draft.Reached;
     return;
   }
   if (draft.Reached?.Cwd !== cwd) draft.Reached = { Cwd: cwd };
   else if (!again) return;
-  yield* handOff(loadReached(draft, id, cwd, cwd === project?.workspaceRoot ? null : cwd));
+  yield* handOff(loadReached(draft, project.Id, cwd, cwd === project.Root ? null : cwd));
 }
 
 const loadReached = action(
@@ -4068,6 +4127,14 @@ const loadReached = action(
   },
   { whileRunning: "restart" },
 );
+
+function* threadAndProjectsLoaded(draft: IThreadSession): SelectorGenerator<boolean> {
+  const replica = yield* getData(draft, "Replica");
+  return (
+    replica?.OpenThreads[draft.ThreadId]?.Thread != null &&
+    Object.keys(replica.Shell.Projects).length > 0
+  );
+}
 
 function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.Scope === "turn") {
@@ -4100,12 +4167,8 @@ function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (draft.Reached !== undefined && draft.Reached.Found === undefined) return;
   const cwd = yield* select(diffGitCwd, draft);
   if (cwd === null) {
-    const replica = yield* getData(draft, "Replica");
     // After a reload the thread can arrive before the projects, whose arrival reads this again.
-    if (
-      replica?.OpenThreads[draft.ThreadId]?.Thread != null &&
-      Object.keys(replica.Shell.Projects).length > 0
-    )
+    if (yield* select(threadAndProjectsLoaded, draft))
       panel.Error = "This thread's project isn't loaded yet.";
     return;
   }
@@ -4218,21 +4281,29 @@ function* followTurns(draft: IThreadSession, panel: IDiffPanel): ActionGenerator
   yield* reloadDiff(draft);
 }
 
+/** The pinned turn while it can be shown, else the latest one that can. Null if the thread isn't open. */
+const turnToPin = (threadId: string, pinned: number) =>
+  function* turnToPin(
+    draft: IThreadSession,
+  ): SelectorGenerator<{ TurnCount: number | null } | null> {
+    const thread = (yield* getData(draft, "Replica"))?.OpenThreads[threadId];
+    if (thread === undefined) return null;
+    const turns = diffTurns(thread);
+    const turn = turns.find(({ TurnCount }) => TurnCount === pinned) ?? turns[0];
+    return { TurnCount: turn?.TurnCount ?? null };
+  };
+
 // Follows `reconcileTurnSelection` in apps/web/src/diffPanelStore.ts: a pinned turn that drops
 // out, as a discard does, moves to the latest turn, or to the default scope when none is left.
 function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.TurnCount === null) return;
-  const replica = yield* getData(draft, "Replica");
-  const thread = replica?.OpenThreads[panel.ThreadId];
-  if (thread === undefined) return;
-  const turns = diffTurns(thread);
-  if (turns.some((turn) => turn.TurnCount === panel.TurnCount)) return;
-  const latest = turns[0]?.TurnCount;
-  if (latest === undefined) {
+  const turn = yield* select(turnToPin(panel.ThreadId, panel.TurnCount), draft);
+  if (turn === null || turn.TurnCount === panel.TurnCount) return;
+  if (turn.TurnCount === null) {
     yield* replaceDiff(draft, yield* select(diffDefaultScope, draft));
     return;
   }
-  panel.TurnCount = latest;
+  panel.TurnCount = turn.TurnCount;
   panel.Collapsed = {};
   clearDiff(panel);
   yield* reloadDiff(draft);

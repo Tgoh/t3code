@@ -66,8 +66,10 @@ import {
   SquarePen,
   Sun,
   TextSearch,
+  UserPlus,
   Workflow,
 } from "./icons";
+import { offersGuestLink, openGuestShare } from "./guestShare";
 import { issuesOn, openView, workflowsOn, writeSetting } from "./Settings";
 import { workflowsView } from "./Infrastructure/address";
 import type { IWireThreadShell } from "./Infrastructure/wire";
@@ -129,6 +131,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   focus: () => <Search class={ITEM_ICON_CLASS} />,
   rename: () => <PenLine class={ITEM_ICON_CLASS} />,
   link: () => <Link2 class={ITEM_ICON_CLASS} />,
+  guest: () => <UserPlus class={ITEM_ICON_CLASS} />,
   subagents: () => <Bot class={ITEM_ICON_CLASS} />,
   workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
   issues: () => <CircleDot class={ITEM_ICON_CLASS} />,
@@ -411,6 +414,15 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         SearchTerms: ["find", "search", "messages", "plans"],
         Icon: "contents",
         Shortcut: "chat.find",
+      });
+    }
+    if (thread !== undefined && offersGuestLink(environmentState())) {
+      run("action:share-thread-with-guest", () => openGuestShare(thread.id));
+      items.push({
+        Value: "action:share-thread-with-guest",
+        Title: "Share with guest",
+        SearchTerms: ["share", "guest", "invite", "link", "teammate"],
+        Icon: "guest",
       });
     }
     const host = environmentSubagentsHost();
@@ -766,7 +778,7 @@ function ThreadStatusLabel(props: { threadId: string }) {
     <Show when={shown()}>
       {(held) => (
         <span
-          class={`inline-flex flex-none items-center gap-1 text-[10px] leading-4 font-medium ${held().Tone}`}
+          class={`inline-flex flex-none items-center gap-1 text-[0.625rem] leading-4 font-medium ${held().Tone}`}
         >
           <span class="size-1.5 rounded-full bg-current" />
           {held().Label}

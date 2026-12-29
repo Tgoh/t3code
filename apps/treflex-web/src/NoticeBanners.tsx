@@ -35,12 +35,13 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_TITLE } from "./ui/notice";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
+import { rootFontSize } from "./ui/rootFontSize";
 import { ScrollArea } from "./ui/ScrollArea";
 
 export const keepCaret = (event: MouseEvent) => event.preventDefault();
 
 /** The details button's width and the gap before it. */
-const DETAILS_WIDTH = 32;
+const DETAILS_WIDTH_REM = 2;
 
 // Follows NoticeText in apps/web/src/components/chat/ComposerBannerStack.tsx.
 /** Whether a notice's text is cut off, for a button that shows all of it. */
@@ -53,7 +54,7 @@ export function useCutOff() {
       // The button can wrap the notice's actions onto a second row, which makes room for the text.
       // Hiding it then would undo the wrap, so it stays until the notice itself gets wider.
       setShownAt((held) => {
-        const spare = held === null ? 0 : DETAILS_WIDTH;
+        const spare = held === null ? 0 : DETAILS_WIDTH_REM * rootFontSize();
         if (text.scrollWidth > text.clientWidth + spare) return held ?? width;
         return held !== null && width <= held ? held : null;
       });

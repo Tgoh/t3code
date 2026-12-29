@@ -27,7 +27,7 @@ export function ComposerSetupDialogs(props: { shown: IComposerSetup | null; onCl
       {(held) => (
         <Caught
           fallback={
-            <p role="alert" class="m-0 px-2 text-[13px] text-destructive">
+            <p role="alert" class="m-0 px-2 text-[0.8125rem] text-destructive">
               Couldn't load provider setup. Reload to try again.
             </p>
           }

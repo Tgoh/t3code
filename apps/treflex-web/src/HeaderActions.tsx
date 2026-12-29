@@ -2,6 +2,7 @@ import { Portal } from "@solidjs/web";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import Environment, { threadCommand } from "./Environment";
+import { offersGuestLink, openGuestShare } from "./guestShare";
 import { ChartNoAxesColumn, Ellipsis } from "./icons";
 import {
   type ILimitTone,
@@ -19,6 +20,7 @@ import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
 import {
   MenuCheckboxItem,
+  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -236,7 +238,22 @@ function GroupItems(props: { threadId: string; onChoose: () => void }) {
   );
 }
 
-/** The thread's panel toggles, group and auto-settle choice, behind one "⋯" button. */
+function ShareItem(props: { threadId: string }) {
+  const environmentState = useEntity(useProvider(Environment));
+  const shared = () =>
+    environmentState().Replica.Shell.Threads[props.threadId] !== undefined &&
+    offersGuestLink(environmentState());
+  return (
+    <Show when={shared()}>
+      <MenuSeparator />
+      <MenuItem inset onClick={() => openGuestShare(props.threadId)}>
+        Share with guest
+      </MenuItem>
+    </Show>
+  );
+}
+
+/** The thread's panel toggles, group, guest link and auto-settle choice, behind one "⋯" button. */
 export function ThreadMenu(props: {
   threadId: string;
   items: readonly IThreadMenuItem[];
@@ -284,6 +301,7 @@ export function ThreadMenu(props: {
               threadId={props.threadId}
               onChoose={() => setGrouping({ Kind: "add", Ids: [props.threadId] })}
             />
+            <ShareItem threadId={props.threadId} />
             <AutoSettleSubmenu threadId={props.threadId} onPick={() => setOpen(false)} />
           </MenuPopup>
         )}

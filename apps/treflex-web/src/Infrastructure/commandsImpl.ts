@@ -5,6 +5,7 @@ import {
 import {
   archiveThread,
   cancelQueuedRun,
+  closeGuestShare,
   createProject,
   deleteProject,
   deleteThread,
@@ -22,6 +23,7 @@ import {
   reorderActiveThread,
   reorderPinnedThread,
   reorderQueuedRun,
+  resolveGuestMessage,
   respondToThreadApproval,
   respondToThreadUserInput,
   resumeThreadQueue,
@@ -61,6 +63,7 @@ import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import {
   CommandId,
   EnvironmentId,
+  GuestMessageId,
   IssueTrackerKind,
   MessageId,
   NodeId,
@@ -98,6 +101,7 @@ import {
   answerLinkEffect,
   answerSecretEffect,
   checkSecretEffect,
+  createGuestLinkEffect,
   storeSecretEffect,
   handoffOptionsEffect,
   assetTextEffect,
@@ -149,6 +153,7 @@ import { countsOf, type IOlderRows } from "../olderSettled";
 import { exactLinkPath } from "../fileLinks";
 import { previewText } from "../filePreview";
 import {
+  answerOf,
   isServerError,
   refusalOf,
   serverDownload,
@@ -213,6 +218,18 @@ export const storeSecretImpl = implementation(storeSecretEffect, async (input) =
   );
   return Exit.isSuccess(exit) ? exit.value.file : null;
 });
+
+export const createGuestLinkImpl = implementation(createGuestLinkEffect, (input) =>
+  answerOf(
+    inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.guestShareCreate, { threadId: ThreadId.make(input.ThreadId) }).pipe(
+        Effect.map(({ url }) => url),
+        Effect.provideService(RpcPermissionGuard, allowAll),
+      ),
+    ),
+  ),
+);
 
 export const checkSecretImpl = implementation(checkSecretEffect, async (input) => {
   const result = await inEnvironment(
@@ -704,6 +721,17 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
           subagentId: NodeId.make(command.SubagentId),
         }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
       );
+    case "stopGuestShare":
+      return void (await run(closeGuestShare(common)));
+    case "sendGuestMessage":
+    case "dismissGuestMessage":
+      return void (await run(
+        resolveGuestMessage({
+          ...common,
+          guestMessageId: GuestMessageId.make(command.MessageId),
+          decision: command.Kind === "sendGuestMessage" ? "send" : "dismiss",
+        }),
+      ));
     case "disconnect":
       return void (await run(stopThreadSession(common)));
     default:
@@ -745,6 +773,10 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
       return void (await run(updateProject({ ...common, archived: false })));
     case "rename":
       return void (await run(updateProject({ ...common, title: command.Title })));
+    case "trackFolder":
+      return void (await run(updateProject({ ...common, trackFolders: [command.Folder] })));
+    case "untrackFolder":
+      return void (await run(updateProject({ ...common, untrackFolders: [command.Path] })));
     case "icon":
       return void (await run(
         updateProject({

@@ -8,6 +8,8 @@ import type {
   ProviderInstanceMutation,
   ServerConfig,
   ServerSettings,
+  ServerTelemetryStatus,
+  TelemetryTier,
   UsageSummary,
   UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -86,6 +88,18 @@ interface IChangeKeybindingEffect extends Effect {
 /** The config stream delivers the changed shortcuts. */
 export const changeKeybindingEffect = defineEffect<IChangeKeybindingEffect, void>(
   "changeKeybinding",
+);
+
+interface ISetTelemetryTierEffect extends Effect {
+  $Type: "setTelemetryTier";
+  EnvironmentId: string;
+  Tier: TelemetryTier;
+  /** The server keeps its level, and still answers, when a write without this would raise it. */
+  Raise: boolean;
+}
+
+export const setTelemetryTierEffect = defineEffect<ISetTelemetryTierEffect, ServerTelemetryStatus>(
+  "setTelemetryTier",
 );
 
 interface ISaveSecretSettingsEffect extends Effect {

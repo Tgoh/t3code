@@ -297,7 +297,7 @@ function AttemptRow(props: { row: IRowOf<"attempt"> }) {
         <ChevronDown />
       </Show>
       <span class="text-xs font-medium text-foreground/80">Superseded attempt</span>
-      <span class="text-[11px] text-muted-foreground">Cut off by a steer</span>
+      <span class="text-[0.6875rem] text-muted-foreground">Cut off by a steer</span>
     </button>
   );
 }

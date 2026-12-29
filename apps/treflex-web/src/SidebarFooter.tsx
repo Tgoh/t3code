@@ -1,6 +1,7 @@
 import Environment from "./Environment";
 import { HostPressureWarning } from "./HostPressureWarning";
 import { CircleDot, GitPullRequestArrow, Settings } from "./icons";
+import type { INavigationEntry } from "./navigationEntries";
 import { ProviderUpdatePill, UpdateProvidersButton } from "./ProviderUpdateViews";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import {
@@ -20,6 +21,8 @@ export function SidebarFooter() {
   const environmentState = useEntity(environment);
   const environmentIssuesOn = useSelect(issuesOn, environment);
   const sidebar = useSidebarSheet();
+  const shows = (id: INavigationEntry["Id"]) =>
+    !environmentState().Local.Preferences.HiddenNavigation.includes(id);
   return (
     <Footer>
       <ProviderUpdatePill
@@ -44,22 +47,24 @@ export function SidebarFooter() {
             <Settings />
           </SidebarMenuButton>
         </SidebarMenuItem>
-        <SidebarMenuItem class="shrink-0">
-          <SidebarMenuButton
-            size="icon"
-            isActive={environmentState().Local.View?.Kind === "pulls"}
-            aria-current={environmentState().Local.View?.Kind === "pulls" ? "page" : undefined}
-            aria-label="Pull requests"
-            data-tip="Pull requests"
-            onClick={() => {
-              sidebar.setOpen(false);
-              void dispatch(openView, environment, { Kind: "pulls", Selected: null });
-            }}
-          >
-            <GitPullRequestArrow />
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <Show when={environmentIssuesOn()}>
+        <Show when={shows("pullRequests")}>
+          <SidebarMenuItem class="shrink-0">
+            <SidebarMenuButton
+              size="icon"
+              isActive={environmentState().Local.View?.Kind === "pulls"}
+              aria-current={environmentState().Local.View?.Kind === "pulls" ? "page" : undefined}
+              aria-label="Pull requests"
+              data-tip="Pull requests"
+              onClick={() => {
+                sidebar.setOpen(false);
+                void dispatch(openView, environment, { Kind: "pulls", Selected: null });
+              }}
+            >
+              <GitPullRequestArrow />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </Show>
+        <Show when={environmentIssuesOn() && shows("issues")}>
           <SidebarMenuItem class="shrink-0">
             <SidebarMenuButton
               size="icon"

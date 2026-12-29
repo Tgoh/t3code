@@ -2,9 +2,11 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
   MAX_CODE_FONT_SIZE,
+  MAX_INTERFACE_FONT_SIZE,
   MAX_PROMPT_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
+  MIN_INTERFACE_FONT_SIZE,
   MIN_PROMPT_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
 } from "@t3tools/contracts";
@@ -55,7 +57,7 @@ import { Switch } from "./ui/Switch";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
 
 type IFamilyKey = "fontFamilySans" | "fontFamilyComposer" | "fontFamilyCode" | "fontFamilyTerminal";
-type ISizeKey = "fontSizePrompt" | "fontSizeCode" | "fontSizeTerminal";
+type ISizeKey = "fontSizeInterface" | "fontSizePrompt" | "fontSizeCode" | "fontSizeTerminal";
 
 const DEFAULT_FAMILY = "";
 const PREVIEW = "mt-3 mb-3.5 overflow-x-auto rounded-lg border border-border px-3 py-2";
@@ -107,6 +109,11 @@ function Typography(props: { settings: IWireClientSettings; rows: ISettingRow[] 
         description="Everything outside code blocks and the terminal."
         defaultFamily={defaults.Sans}
         family="fontFamilySans"
+        size={{
+          Key: "fontSizeInterface",
+          Min: MIN_INTERFACE_FONT_SIZE,
+          Max: MAX_INTERFACE_FONT_SIZE,
+        }}
       >
         <Show when={!separate()}>
           <PromptPreview />
@@ -395,7 +402,7 @@ function FamilyPicker(props: {
 function PromptPreview() {
   return (
     <p
-      class={`${PREVIEW} bg-background font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,14px) leading-relaxed`}
+      class={`${PREVIEW} bg-background font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,0.875rem) leading-relaxed`}
       data-font-preview="prompt"
     >
       Fix the flaky test in surface.test.ts and align the header with SettingsPanels.tsx before

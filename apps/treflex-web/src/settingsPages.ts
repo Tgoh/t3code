@@ -1,4 +1,5 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { hasToolsSettings } from "@t3tools/client-runtime/tools-settings";
 import {
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
   type BrowserLinkTarget,
@@ -37,6 +38,7 @@ import type {
   IWireSettingsPatch,
 } from "./Infrastructure/settings";
 import type { IModelSettingKey } from "./modelSettings";
+import { NAVIGATION_ENTRIES, showNavigation, shownNavigation } from "./navigationEntries";
 
 // Follows the nav in apps/web/src/components/settings/settingsSearch.ts and SettingsSidebarNav.tsx.
 export const SETTINGS_NAV = [
@@ -56,6 +58,7 @@ export const SETTINGS_NAV = [
     Group: "Agents",
     Pages: [
       { Id: "providers", Label: "Providers", Icon: "Bot", Built: true },
+      { Id: "tools", Label: "Tools", Icon: "Plug", Built: true },
       { Id: "threads", Label: "Threads", Icon: "MessagesSquare", Built: true },
       { Id: "browser", Label: "Browser", Icon: "Globe", Built: true },
       { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: true },
@@ -120,9 +123,16 @@ const PAGES: readonly ISettingsPage[] = [
 export const settingsPageOf = (id: string): ISettingsPage | null =>
   PAGES.find((page) => page.Id === id) ?? null;
 
-/** Whether the nav and search offer a page: Secrets only where the server has secret providers. */
-export const offersPage = (id: ISettingsPageId, config: IWireServerConfig | null): boolean =>
-  id !== "secrets" || config?.featureFlags?.secretProviders === true;
+/**
+ * Whether the nav and search offer a page: Secrets only where the server has secret providers, and
+ * Tools only where it has MCP servers to manage or the MCP gateway on.
+ */
+export function offersPage(id: ISettingsPageId, config: IWireServerConfig | null): boolean {
+  if (id === "secrets") return config?.featureFlags?.secretProviders === true;
+  if (id === "tools")
+    return config != null && hasToolsSettings(config.settings as unknown as ServerSettings);
+  return true;
+}
 
 /** The nav entry to highlight for a page. */
 export const settingsNavId = (id: string): string =>
@@ -169,7 +179,9 @@ export type ISettingControl =
   /** A switch with an age in days while it's on; the value is the age, or `RETENTION_OFF`. */
   | { Kind: "days"; Min: number }
   /** A picker that reads and saves the setting itself; the row's own value is only for its reset. */
-  | { Kind: "model"; Key: IModelSettingKey };
+  | { Kind: "model"; Key: IModelSettingKey }
+  /** A menu that turns each sidebar link on or off; the row's own value is whether all are on. */
+  | { Kind: "navigation" };
 
 export type IServerCapabilities = IWireServerConfig["environment"]["capabilities"];
 export type ICapability = keyof IServerCapabilities;
@@ -182,7 +194,7 @@ export interface ISettingsHeld {
   Stage: IStage;
   /** Whether the painted theme has colors for the stage's artwork. */
   ThemeShowsArt: boolean;
-  PanelAnimation: IPreferences["PanelAnimation"];
+  Preferences: IPreferences;
 }
 
 export type ISettingWrite =
@@ -386,6 +398,27 @@ const GENERAL: ISettingsSection[] = [
     Title: "Sidebar",
     Rows: [
       {
+        Id: "navigationEntries",
+        Title: "Navigation entries",
+        Description:
+          "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
+        Control: { Kind: "navigation" },
+        Applied: true,
+        Default: true,
+        Read: ({ Preferences }) =>
+          shownNavigation(Preferences.HiddenNavigation).length === NAVIGATION_ENTRIES.length,
+        Write: (value, { Preferences }) => ({
+          Store: "device",
+          Patch: {
+            HiddenNavigation: showNavigation(
+              Preferences.HiddenNavigation,
+              NAVIGATION_ENTRIES.map(({ Id }) => Id),
+              value === true,
+            ),
+          },
+        }),
+      },
+      {
         Id: "sidebarProjectGroupingMode",
         Title: "Project grouping",
         Description: "Combine matching repositories across environments.",
@@ -487,6 +520,8 @@ const GENERAL: ISettingsSection[] = [
 ];
 
 export const SEPARATE_FONTS_ID = "separateFonts";
+export const PROMPT_FONT_ID = "fontFamilyComposer";
+export const TERMINAL_FONT_ID = "fontFamilyTerminal";
 
 /** `--panel-animation-duration` in styles.css must match. */
 export const DEFAULT_PANEL_ANIMATION_MS = 200;
@@ -542,6 +577,17 @@ const APPEARANCE: ISettingsSection[] = [
         },
         Applied: true,
       }),
+      clientRow("htmlPreviewWidth", {
+        Id: "htmlPreviewWidth",
+        Title: "HTML preview width",
+        Description:
+          "Let HTML previews in a chat grow wider than its messages, which stay centered.",
+        Control: {
+          Kind: "select",
+          Options: options({ chat: "Match chat", wide: "Wide", full: "Full" }),
+        },
+        Applied: true,
+      }),
       clientRow("effortDisplay", {
         Id: "effortDisplay",
         Title: "Effort display",
@@ -574,7 +620,7 @@ const APPEARANCE: ISettingsSection[] = [
         Applied: true,
         Default: DEFAULT_PANEL_ANIMATION_MS,
         // Not stock's panelAnimationDurationMs: its default is 0, which would turn the slide off.
-        Read: ({ PanelAnimation }) => PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
+        Read: ({ Preferences }) => Preferences.PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
         Write: (value) => ({
           Store: "device",
           Patch: { PanelAnimation: value === DEFAULT_PANEL_ANIMATION_MS ? null : Number(value) },
@@ -658,6 +704,17 @@ const CHAT: ISettingsSection[] = [
         },
         Applied: true,
       }),
+      {
+        Id: "resizeImageAttachments",
+        Title: "Resize image attachments",
+        Description:
+          "Scale attached images to at most 2000px on the longest edge. Turn off to keep their original dimensions; an image over 10 MB is still compressed and may shrink, and some providers reject oversized images in long threads. Saved on this device.",
+        Control: switchControl,
+        Applied: true,
+        Default: true,
+        Read: ({ Preferences }) => Preferences.ResizeImages,
+        Write: (value) => ({ Store: "device", Patch: { ResizeImages: value === true } }),
+      },
       clientRow("showSkillsInSlashMenu", {
         Id: "showSkillsInSlashMenu",
         Title: "Show skills in slash menu",
@@ -709,6 +766,20 @@ const CHAT: ISettingsSection[] = [
           Options: options({ dialog: "Dialog", panel: "Side panel" }),
         },
         Default: "panel",
+        Applied: true,
+      }),
+    ],
+  },
+  {
+    Title: "Opening threads",
+    Rows: [
+      clientRow("openThreadsAtLastUserMessage", {
+        Id: "openThreadsAtLastUserMessage",
+        Title: "Open threads at your last message",
+        Description:
+          "Show your last message at the top with the reply below it, instead of jumping to the end.",
+        Control: switchControl,
+        Default: false,
         Applied: true,
       }),
     ],
@@ -1304,7 +1375,7 @@ const LABS: ISettingsSection[] = [
         Description:
           "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect: sign in and link this machine in [Sharing & access](access). Turning it off stops every guest link.",
         Control: switchControl,
-        Applied: false,
+        Applied: true,
       }),
       serverRow("workflowsEnabled", {
         Id: WORKFLOWS_ID,
@@ -1360,6 +1431,17 @@ const LABS: ISettingsSection[] = [
         Control: switchControl,
         Capability: "deleteOldToolCalls",
       }),
+      {
+        Id: "lightTimeline",
+        Title: "Lighter long threads",
+        Description:
+          "Draw only the messages near what you're reading, so long threads scroll faster and use less memory. A thread you left partway up reopens there, even after its older messages were unloaded. The browser's own find sees only the messages drawn; use Find in thread. Applies to threads you open after changing it. Saved on this device.",
+        Control: switchControl,
+        Applied: true,
+        Default: false,
+        Read: ({ Preferences }) => Preferences.LightTimeline,
+        Write: (value) => ({ Store: "device", Patch: { LightTimeline: value === true } }),
+      },
     ],
   },
 ];
@@ -1861,12 +1943,16 @@ export interface ISettingsSearchItem {
   Id: string;
   Title: string;
   Page: ISettingsPageId;
-  Text: string;
+  /** The texts a search looks in. */
+  Words: readonly string[];
+  /** Listed after every other result. */
+  Secondary?: boolean;
   Capability?: ICapability;
 }
 
-type IOtherSearchItem = Omit<ISettingsSearchItem, "Text"> & { Description: string };
+type IOtherSearchItem = Omit<ISettingsSearchItem, "Words"> & { Description: string };
 
+export const ARCHIVED_THREADS_ID = "archivedThreads";
 export const SCHEDULED_TASKS_ID = "scheduledTasks";
 export const NETWORK_ACCESS_ID = "networkAccess";
 export const T3_CONNECT_ID = "t3Connect";
@@ -1874,6 +1960,7 @@ export const MCP_URL_ID = "mcpUrl";
 export const PREVIEW_TUNNEL_ID = "enablePreviewTunnel";
 export const AUTHORIZED_CLIENTS_ID = "authorizedClients";
 export const SECRET_PROVIDERS_ID = "secretProviders";
+export const MCP_SERVERS_ID = "mcpServers";
 export const USE_DEVICES_ID = "enableDeviceSupport";
 export const AGENT_DEVICES_ID = "enableAgentDeviceAccess";
 export const DEVICE_SOURCES_ID = "deviceSources";
@@ -1888,6 +1975,7 @@ export const DELETE_NOW_ID = "storageDeleteNow";
 export const DIAGNOSTICS_ID = "diagnostics";
 export const TELEMETRY_EXPORT_ID = "telemetryExport";
 export const DEFAULT_ACTIONS_ID = "projectActions";
+export const PROJECT_REPOSITORIES_ID = "projectRepositories";
 export const hostSettingsId = (kind: string) => `sourceControlHost-${kind}`;
 
 // Follows sourceControlHostSearchItems in settingsSearch.ts.
@@ -1912,6 +2000,13 @@ const HOST_SEARCH_ITEMS = sourceControlClients.definitions.flatMap(
 // The rows built outside SETTINGS_SECTIONS, so search finds them too.
 const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   {
+    Id: "telemetry",
+    Title: "Telemetry",
+    Page: "general",
+    Description:
+      "Privacy analytics usage data tracking opt out diagnostics crash reports off minimal full",
+  },
+  {
     Id: "colorScheme",
     Title: "Color scheme",
     Page: "appearance",
@@ -1933,7 +2028,7 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Id: "fontFamilySans",
     Title: "Interface font",
     Page: "appearance",
-    Description: "Typography typeface family text",
+    Description: "Typography typeface family size text",
   },
   {
     Id: "fontFamilyCode",
@@ -1946,6 +2041,18 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Title: "Separate fonts",
     Page: "appearance",
     Description: "Typography prompt font code font terminal font size",
+  },
+  {
+    Id: PROMPT_FONT_ID,
+    Title: "Prompt font",
+    Page: "appearance",
+    Description: "Typography typeface size",
+  },
+  {
+    Id: TERMINAL_FONT_ID,
+    Title: "Terminal font",
+    Page: "appearance",
+    Description: "Typography typeface size",
   },
   { Id: "providers", Title: "Providers", Page: "providers", Description: "Enable provider status" },
   { Id: "models", Title: "Models", Page: "providers", Description: "Hide reorder favorite filter" },
@@ -1973,6 +2080,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   { Id: "projectPin", Title: "Pin", Page: "projects", Description: "Pinned projects" },
   { Id: "projectArchive", Title: "Archive", Page: "projects", Description: "Archive project" },
   { Id: "removeProject", Title: "Remove project", Page: "projects", Description: "Delete" },
+  {
+    Id: PROJECT_REPOSITORIES_ID,
+    Title: "Repositories",
+    Page: "projects",
+    Description: "tracked folders multi repo workspace code-workspace rescan add folder",
+  },
   {
     Id: DEFAULT_ACTIONS_ID,
     Title: "Default actions",
@@ -2084,6 +2197,13 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Description: "1password vault credentials api key add new op cli account",
   },
   {
+    Id: MCP_SERVERS_ID,
+    Title: "MCP servers",
+    Page: "tools",
+    Description:
+      "tools mcp server remove sign out oauth gateway connector token revoke allowed approvals",
+  },
+  {
     Id: USE_DEVICES_ID,
     Title: "Use devices",
     Page: "devices",
@@ -2124,7 +2244,7 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   ...HOST_SEARCH_ITEMS,
   {
     Id: PROVIDER_HEALTH_ID,
-    Title: "Provider health check interval",
+    Title: "Health check interval",
     Page: "providers",
     Description: "refresh provider status versions models background seconds",
   },
@@ -2155,8 +2275,14 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Page: "diagnostics",
     Description: "otel otlp telemetry export endpoints logs traces metrics grafana",
   },
-  { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
+  {
+    Id: ARCHIVED_THREADS_ID,
+    Title: "Archived threads",
+    Page: "archived",
+    Description: "Unarchive",
+  },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },
+  { Id: "mobileApp", Title: "Mobile app", Page: "about", Description: "Phone or tablet" },
   { Id: "privacyPolicy", Title: "Privacy policy", Page: "about", Description: "Legal" },
   {
     Id: "openSourceLicenses",
@@ -2166,37 +2292,26 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   },
 ];
 
-export function settingsSearchItems(): ISettingsSearchItem[] {
+/** Each row settings search finds, with the row's own id beside the one a result goes to. */
+export function settingsSearchRows(): (ISettingsSearchItem & { RowId: string })[] {
   const rows = Object.entries(SETTINGS_SECTIONS).flatMap(([page, sections]) =>
     sections.flatMap((section) =>
       sectionRows(section).map((row) => ({
+        RowId: row.Id,
         Id: row.SearchId ?? row.Id,
         Title: row.SearchTitle ?? row.Title,
         Page: page as ISettingsPageId,
-        Capability: row.Capability,
-        Description: `${section.Title} ${typeof row.Description === "string" ? row.Description : ""}`,
+        ...(row.Capability === undefined ? {} : { Capability: row.Capability }),
+        Words: [section.Title, typeof row.Description === "string" ? row.Description : ""],
       })),
     ),
   );
-  return [...rows, ...OTHER_SEARCH_ITEMS].map((item) => ({
-    Id: item.Id,
-    Title: item.Title,
-    Page: item.Page,
-    ...("Capability" in item && item.Capability !== undefined
-      ? { Capability: item.Capability }
-      : {}),
-    Text: `${item.Title} ${item.Description} ${settingsPageOf(item.Page)?.Label ?? ""}`.toLowerCase(),
+  const others = OTHER_SEARCH_ITEMS.map(({ Description, ...item }) => ({
+    ...item,
+    RowId: item.Id,
+    Words: [Description],
   }));
-}
-
-/** Title matches first, then any word of the row, its section or its page. */
-export function searchSettings(items: ISettingsSearchItem[], query: string): ISettingsSearchItem[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const matches = items.filter((item) => words.every((word) => item.Text.includes(word)));
-  const titled = (item: ISettingsSearchItem) =>
-    words.every((word) => item.Title.toLowerCase().includes(word)) ? 0 : 1;
-  return matches.toSorted((left, right) => titled(left) - titled(right));
+  return [...rows, ...others];
 }
 
 export const settingRows = (): ISettingRow[] =>

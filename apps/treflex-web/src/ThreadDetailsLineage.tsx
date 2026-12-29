@@ -88,7 +88,7 @@ const RELATIONS: Record<ILineageRelation, { Icon: Component; Name: string; Untit
 const INITIAL_COUNT = 6;
 const PAGE_COUNT = 12;
 const STATUS_TEXT =
-  "flex-none text-[11px] font-normal text-muted-foreground tabular-nums group-data-failed/lineage:text-destructive";
+  "flex-none text-[0.6875rem] font-normal text-muted-foreground tabular-nums group-data-failed/lineage:text-destructive";
 // Touch has no hover to swap the time for the stop button, so there the button always shows.
 const GIVES_WAY =
   "group-hover/lineage:opacity-0 group-focus-within/lineage:opacity-0 [@media(hover:none)]:opacity-0";
@@ -373,7 +373,7 @@ function LineageRow(props: {
       </Show>
       <Show when={remote()}>
         {(label) => (
-          <span class="max-w-1/2 flex-none truncate text-[11px] font-normal text-muted-foreground">
+          <span class="max-w-1/2 flex-none truncate text-[0.6875rem] font-normal text-muted-foreground">
             on {label()}
           </span>
         )}
@@ -540,7 +540,7 @@ function DelegatedFromRow(props: { from: NonNullable<ILineage["DelegatedFrom"]> 
           <span class={LABEL}>{props.from.Title}</span>
           <Show when={props.from.Label}>
             {(label) => (
-              <span class="max-w-1/2 flex-none truncate text-[11px] font-normal text-muted-foreground">
+              <span class="max-w-1/2 flex-none truncate text-[0.6875rem] font-normal text-muted-foreground">
                 on {label()}
               </span>
             )}
@@ -575,7 +575,7 @@ function LineageGroups(props: { lineage: ILineage; parent: IParent; stops: IStop
             <SectionHeaderStatus>{previousFailed()} failed</SectionHeaderStatus>
           </Show>
           <Show when={!previousOpen()}>
-            <span class="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">
+            <span class="flex-none text-[0.6875rem] font-normal text-muted-foreground tabular-nums">
               {props.lineage.Previous.length}
             </span>
           </Show>
