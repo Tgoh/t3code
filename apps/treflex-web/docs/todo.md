@@ -60,6 +60,9 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 - A phone without a keyboard can't stash a message (Tam, 2026-12-28), which is as stock has it: only the shortcut stashes.
 - A device doesn't keep threads that finish while nobody views them (Tam, 2026-12-28). It's written, on `feat/cold-open-unseen`; to go in, it would have to keep within `MAX_COPIES` without pushing out threads that were opened.
 - Connecting to more than one machine, for now (Tam, 2026-12-29): there's no second one to use. That holds back every item here that needs the multi-machine work. The plan is in `G:\Sorted\Code\t3code-dev-home\notes\treflex-several-machines-plan.md`.
+- Stock's drag-and-drop sidebar row layout in Appearance, and running terminals or subagents on a row (Tam, 2026-12-29).
+- Translating this client, and with it the Language setting (Tam, 2026-12-29).
+- Stock's layout for Settings > Providers, with the list and the editor side by side in one fixed-height card (Tam, 2026-12-29). Ours stays.
 
 ### New in stock, not ports
 
@@ -81,11 +84,9 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Environments: build with the multi-machine work.
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
-  - Built pages with parts missing: sidebar row layout in Appearance.
-  - Language: this client's own text is all English, so the select needs the whole client translated first.
-- **Usage.** In the limits view: pooling a provider's accounts.
-- **Voice input.** Testing the transcription model in use from the list of models, and trying the cloud services with a real key.
-- **Chat and timeline.** In Find in thread: opening a message result with find on it, once Tam has decided.
+- **Usage.** In the limits view: pooling a provider's accounts. In the chat: hiding the repeated limit lines while the usage limit banner is up.
+- **Voice input.** The first mic press recording straight away on the server's PC when no destination is picked. Testing the transcription model in use from the list of models, and trying the cloud services with a real key.
+- **Chat and timeline.** In Find in thread: opening a message result with find on it. Messages sent back to back drawn as one group, as in stock. Issue links in a message opening in the side panel.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Guest links.** Not tried with a real link, which needs a T3 Connect tunnel: making and copying one, a guest joining, and sending or dismissing a guest's message and its files. Only the server's refusal was tried live.
