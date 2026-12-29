@@ -335,7 +335,7 @@ Settings opens in place of the thread view, not as stock's modal, and keeps the 
 - Open threads at your last message: following a reply's link to another thread opens that thread by this setting, since this client doesn't go on to the reply there. Not tried on a real iPhone.
 - Usage: no environment or provider pickers, since this client has one environment, so custom model prices have no "Apply to" and no "Mixed" values. The "Model prices" button is beside the Breakdown heading. The chart's scale can step below a cent or a whole token, which stock's `minStep` prevents.
 - Usage limits: the header's popover still lists each instance's limits on their own, and names a hub account that carries an email by its hub alone, so two such accounts on one hub look alike there. `server.refreshProviders` is a guarded RPC, so `settingsImpl.ts` supplies an allow-all `RpcPermissionGuard` past the `no-rpc-permission-bypass` lint rule (see "the command path assumes atoms"): a connection without the read scope learns from the server's refusal.
-- Usage limit recovery: the timeline still lists the failed turn's error and the provider's own limit message, which stock hides because the banner says the same (`withoutUsageLimitNoticeRows` in `packages/client-runtime/src/state/threadExecution.ts`). On a narrow composer the banner keeps its reset time, where stock moves it behind an info button.
+- Usage limit recovery: the lines that repeat the banner come back while Find in thread is open, when a reply link goes to one, and in a read-only thread, which has no banner. Stock keeps them hidden, so a search can match a line it doesn't show. On a narrow composer the banner keeps its reset time, where stock moves it behind an info button.
 
 ## Unmatched: voice input
 
@@ -349,7 +349,9 @@ Dictation transcribes on this client's own server with a local model, as stock's
 - Microphones are reordered with the arrow buttons only; stock's can also be dragged.
 - A project's dictionary is on its page in Projects, where stock picks the project at the top of Voice. Stock can also give a project its own cleanup model there; here that model is set for the whole server.
 - Transcript cleanup is tested against a stand-in answer only, never a real model.
-- With no destination picked, the message box and a question's answer open Voice settings, and a comment card on lines hides its mic. Stock starts straight away on the PC's own server.
+- With no destination picked and no model downloaded, the first mic press on the server's own PC says so and links to Voice settings. In stock's message box it starts downloading the recommended model.
+- With no destination picked, a question's answer opens Voice settings from another device, where stock hides its mic.
+- With no destination picked, a server that can't transcribe hides the message box's mic, where stock's opens Voice settings.
 - Leaving an issue's or pull request's comment box keeps its recording going under the title at the top of the window, and the words still land in the box. Stock discards it. On the Workflows page, leaving the page closes its issue or pull request, and then the words are lost with "Draft unavailable".
 - "Add to agent" on a pull request's lines is off while it's being dictated, where stock waits for the words.
 - The server transcribes one live recording at a time, for every client connected to it, so dictating in stock and here at once refuses the second.
