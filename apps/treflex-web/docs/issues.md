@@ -349,8 +349,8 @@ Dictation transcribes on this client's own server with a local model, as stock's
 - Microphones are reordered with the arrow buttons only; stock's can also be dragged.
 - A project's dictionary is on its page in Projects, where stock picks the project at the top of Voice. Stock can also give a project its own cleanup model there; here that model is set for the whole server.
 - Transcript cleanup is tested against a stand-in answer only, never a real model.
-- With no destination picked and no model downloaded, the first mic press on the server's own PC says so and links to Voice settings. In stock's message box it starts downloading the recommended model.
-- With no destination picked, a question's answer opens Voice settings from another device, where stock hides its mic.
+- With no destination picked, the first mic press picks this client's server and records on any device, a phone or the Tailscale address included. Deliberate: stock does so only in a browser on the server's own PC; elsewhere its message box opens Voice settings and its other fields hide the mic.
+- With no destination picked and no model downloaded, that press says so and links to Voice settings. In stock's message box it starts downloading the recommended model.
 - With no destination picked, a server that can't transcribe hides the message box's mic, where stock's opens Voice settings.
 - Leaving an issue's or pull request's comment box keeps its recording going under the title at the top of the window, and the words still land in the box. Stock discards it. On the Workflows page, leaving the page closes its issue or pull request, and then the words are lost with "Draft unavailable".
 - "Add to agent" on a pull request's lines is off while it's being dictated, where stock waits for the words.
