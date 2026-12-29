@@ -9,6 +9,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** both theme cases reproduced on 2026-12-28 in Chromium with stock's CSS on this client's page. The code field was read from the code.
 - **Treflex:** not affected; `broadcastMask.css` outranks a theme's CSS, and the field is marked.
 
+## Find in thread: a sidebar message result leaves the caret in the message box
+
+- **Where:** `selectThreadSearchResult` in `apps/web/src/components/Sidebar.tsx`, and `useFocusComposerOnThreadOpen`, which takes the focus back from `FindBar`.
+- **What goes wrong:** picking a message result in the sidebar opens find on the match, but the caret ends in the message box, so Enter and typing don't reach find. The same result picked in the command palette leaves it in the find field.
+- **Status:** reproduced on 2026-12-29 at 1280 px in Chromium.
+- **Treflex:** not affected; both leave the caret in the find field.
+
 ## Guest links: a new link refused for the wrong reason
 
 - **Where:** `create` in `apps/server/src/guest/GuestShareService.ts`, which turns every refusal from `decideGuestShareCommand` into `thread_unavailable`.

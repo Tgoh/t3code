@@ -510,14 +510,17 @@ export const searchThreadsEffect = defineEffect<
   { Matches: EnvironmentThreadSearchMatch[]; Older: IOlderRows | null }
 >("searchThreads");
 
-export interface IFindStart {
+export interface IFindMatch {
   /** A message's own id, or the id of any other item. */
   EntryId: string;
   /** Which of the entry's matches, counted from the first. */
   Occurrence: number;
 }
 
-export type IFindMatch = IFindStart;
+export interface IFindStart extends IFindMatch {
+  /** The text around the match, which picks it over `Occurrence` on a server that knows this. */
+  Near?: { Before: string; After: string };
+}
 
 export interface IThreadMatches {
   Total: number;

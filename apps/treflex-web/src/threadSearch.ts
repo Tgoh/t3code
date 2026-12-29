@@ -11,16 +11,69 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
+  findMessagePhrase,
+  findSearchTokenRanges,
   foldSearchQuery,
+  isMessagePhraseMatch,
+  isMessageWordAt,
+  isMessageWordStartAt,
+  messageSearchTokens,
   rankMessageMatches,
   scoreThreadSearch,
   type SearchRange,
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 
+import type { IFindStart } from "./Infrastructure/commandEffects";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 
 export type IThreadSearchMatch = EnvironmentThreadSearchMatch;
+
+/** What find in thread opens with from a message result. */
+export interface IResultFind {
+  Query: string;
+  /** Null when the result doesn't name its message. */
+  Start: IFindStart | null;
+}
+
+const NEAR_LENGTH = 120;
+
+/**
+ * Searches for the whole query where the snippet holds it as typed, else for its longest word that
+ * the snippet has, written as the snippet writes it. Follows findForMessageMatch in
+ * apps/web/src/components/chat/threadFindStore.ts.
+ */
+export function findForMatch(
+  match: Pick<IThreadSearchMatch, "snippet" | "messageId" | "quality">,
+  query: string,
+): IResultFind {
+  const { snippet, messageId, quality } = match;
+  // The snippet collapses paragraph breaks, which find doesn't search across.
+  const together = quality === undefined || isMessagePhraseMatch(quality);
+  const tokens = messageSearchTokens(query);
+  const long = tokens.long.toSorted((a, b) => b.length - a.length);
+  const word =
+    long.find((token) => findSearchTokenRanges(snippet, token).length > 0) ?? long[0] ?? query;
+  const words = findSearchTokenRanges(snippet, word, true);
+  const shown =
+    (tokens.exact ? findSearchTokenRanges(snippet, query)[0] : undefined) ??
+    (together ? findMessagePhrase(snippet, query) : null) ??
+    words.find((range) => isMessageWordAt(snippet, range)) ??
+    words.find((range) => isMessageWordStartAt(snippet, range)) ??
+    words[0];
+  const start = messageId == null ? null : { EntryId: messageId, Occurrence: 0 };
+  if (shown === undefined) return { Query: word, Start: start };
+  return {
+    Query: snippet.slice(shown.start, shown.end),
+    Start: start && {
+      ...start,
+      Near: {
+        Before: snippet.slice(0, shown.start).slice(-NEAR_LENGTH),
+        After: snippet.slice(shown.end, shown.end + NEAR_LENGTH),
+      },
+    },
+  };
+}
 
 // threadSearchSubject caches by shell identity, and a wire row is folded in place, so a row's
 // search shell is rebuilt whenever a field that the subject or the `@` menu's filter reads changes.

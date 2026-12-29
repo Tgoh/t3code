@@ -17,6 +17,7 @@ import {
 } from "@t3tools/shared/paletteSearch";
 
 import type { IThemePreview } from "./ThemePreview";
+import type { IResultFind } from "./threadSearch";
 
 export const RECENT_THREAD_LIMIT = 12;
 
@@ -74,6 +75,8 @@ export interface IPaletteItem {
   Snippet?: string;
   /** A message match's query and quality, which decide whether it's an exact phrase. */
   MessageMatch?: { Query: string; Quality: number | undefined };
+  /** What a message match searches its thread for as it opens. */
+  Find?: IResultFind;
 }
 
 export interface IPaletteGroup {

@@ -90,7 +90,7 @@ import Shell, {
 import { ThemeCircle } from "./ThemePreview";
 import { CHANGE_THEME, useThemePaletteItems } from "./themePaletteItems";
 import { runConversationCommand } from "./shortcuts";
-import { rankMessages, threadSubject } from "./threadSearch";
+import { findForMatch, rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
@@ -559,6 +559,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
           ...rest,
           Snippet: match.snippet,
           MessageMatch: { Query: messageSearch.query(), Quality: match.quality },
+          Find: findForMatch(match, messageSearch.query()),
           ...(match.messageCreatedAt
             ? { Timestamp: relativeTimeAgo(match.messageCreatedAt, now) }
             : {}),
@@ -615,9 +616,10 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const choose = (item: IPaletteItem | undefined) => {
     if (item === undefined) return;
     if (item.Submenu !== undefined || item.Value === NEW_THREAD_IN) return enter(item);
-    const action = runs.get(item.Value);
     if (!keepsOpen.has(item.Value)) close();
-    action?.();
+    if (item.Find !== undefined && item.ThreadId !== undefined)
+      navigation.goToThread(item.ThreadId, query().trim() || undefined, item.Find);
+    else runs.get(item.Value)?.();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

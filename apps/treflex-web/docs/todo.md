@@ -85,7 +85,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Usage.** In the limits view: pooling a provider's accounts.
 - **Voice input.** Testing the transcription model in use from the list of models, and trying the cloud services with a real key.
-- **Chat and timeline.** In Find in thread: opening a message result with find on it, once Tam has decided.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Guest links.** Not tried with a real link, which needs a T3 Connect tunnel: making and copying one, a guest joining, and sending or dismissing a guest's message and its files. Only the server's refusal was tried live.

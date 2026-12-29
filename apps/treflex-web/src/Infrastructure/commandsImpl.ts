@@ -115,6 +115,7 @@ import {
   threadFamilyEffect,
   searchContentsEffect,
   searchEntriesEffect,
+  type IFindStart,
   searchThreadEffect,
   searchThreadsEffect,
   cloneControlEffect,
@@ -912,6 +913,12 @@ export const searchThreadsImpl = implementation(searchThreadsEffect, async (inpu
   };
 });
 
+const findStartOf = ({ EntryId, Occurrence, Near }: IFindStart) => ({
+  entryId: EntryId,
+  occurrence: Occurrence,
+  ...(Near === undefined ? {} : { near: { before: Near.Before, after: Near.After } }),
+});
+
 export const searchThreadImpl = implementation(searchThreadEffect, async (input, action) => {
   const result = await inEnvironment(
     input.EnvironmentId,
@@ -919,9 +926,7 @@ export const searchThreadImpl = implementation(searchThreadEffect, async (input,
       threadId: ThreadId.make(input.ThreadId),
       query: input.Query,
       theme: input.Theme,
-      ...(input.Start === null
-        ? {}
-        : { start: { entryId: input.Start.EntryId, occurrence: input.Start.Occurrence } }),
+      ...(input.Start === null ? {} : { start: findStartOf(input.Start) }),
       ...(input.Offset === 0 ? {} : { offset: input.Offset }),
     }),
     action?.signal,

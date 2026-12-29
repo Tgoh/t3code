@@ -1,8 +1,10 @@
+import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { reconcile } from "./rows";
 import {
+  findForMatch,
   groupResults,
   type IThreadSearchMatch,
   liveScope,
@@ -271,6 +273,37 @@ describe("project scope", () => {
       "3",
     ]);
     expect(scopeThreads(threads, new Set(), null)).toHaveLength(3);
+  });
+
+  it.each([
+    [
+      "the query as the snippet has it",
+      { snippet: "Do deploy Café." },
+      "deploy cafe",
+      "deploy Café",
+    ],
+    [
+      "a word, where the snippet joins paragraphs",
+      { snippet: "The alpha bravo", quality: 1.1 },
+      "alpha bravo",
+      "alpha",
+    ],
+    ["the longest word the snippet has", { snippet: "Fix the sidebar…" }, "fix sidebar", "sidebar"],
+  ])("finds %s", (_, match, query, wanted) => {
+    expect(findForMatch(match, query)).toEqual({ Query: wanted, Start: null });
+  });
+
+  it("starts at the snippet's hit, which the message can hold earlier too", () => {
+    const messageId = MessageId.make("message-1");
+    const snippet = "…offer décafé, then café with dessert.";
+    expect(findForMatch({ snippet, messageId }, "cafe")).toEqual({
+      Query: "café",
+      Start: {
+        EntryId: messageId,
+        Occurrence: 0,
+        Near: { Before: "…offer décafé, then ", After: " with dessert." },
+      },
+    });
   });
 
   it("reads a scope whose projects are gone or hidden as every project", () => {

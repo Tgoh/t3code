@@ -76,6 +76,7 @@ export function ThreadFindBar(props: {
           size="sm"
           type="text"
           role="searchbox"
+          data-thread-find
           aria-label={LABEL}
           placeholder={LABEL}
           maxlength={200}

@@ -1050,7 +1050,11 @@ const ThreadConversationBody = (
   const threadReturning = useSelect(returning, session);
   let restoring =
     saved !== null ||
-    untrack(() => environmentState().Local.ClientSettings?.openThreadsAtLastUserMessage === true);
+    untrack(
+      () =>
+        environmentState().Local.ClientSettings?.openThreadsAtLastUserMessage === true &&
+        find()?.Sought !== true,
+    );
   let restoreOffset = saved?.Offset ?? TURN_OFFSET;
   // Rows can still be growing when the place is put back, which moves it or clamps the scroll
   // short, so it's put back again as they grow, until the reader scrolls.
