@@ -147,6 +147,8 @@ import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
 import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import OpenThread, { type IOpenThread } from "./OpenThread";
 import { usePullRequestLinkCard } from "./PullRequestLinkCard";
+import type { IWireTrackerList } from "./Infrastructure/sourceControlSettings";
+import { LinkTrackersReader, useNeedsTrackers, useOpenIssueLink } from "./issueLinks";
 import { useOpenPullRequestLink } from "./pullRequestLinks";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
@@ -2426,6 +2428,9 @@ export function Markdown(props: {
     page,
   };
   const openPullRequestLink = useOpenPullRequestLink(threadless);
+  const openIssueLink = useOpenIssueLink(threadless);
+  const needsTrackers = useNeedsTrackers(() => props.text);
+  let readTrackers: () => IWireTrackerList | null = () => null;
   const browser = useBrowserTab();
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent, root: Element) => {
@@ -2464,6 +2469,7 @@ export function Markdown(props: {
     const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
     if (href == null) return;
     openPullRequestLink(event, href);
+    openIssueLink(event, href, readTrackers());
     if (event.defaultPrevented || files.thread === null || !isPlainClick(event)) return;
     if (!browser.takesLink(href)) return;
     event.preventDefault();
@@ -2543,6 +2549,13 @@ export function Markdown(props: {
                 fileLink={(source) => <HtmlFileLink source={source} />}
                 image={(source, standalone) => <HtmlImage image={source} standalone={standalone} />}
                 onTask={editsTasks ? toggleInWhole : undefined}
+              />
+            </Show>
+            <Show when={!inert && needsTrackers()}>
+              <LinkTrackersReader
+                onReader={(read) => {
+                  readTrackers = read;
+                }}
               />
             </Show>
             <Presence when={linkMenu()} keyed>

@@ -13,7 +13,8 @@ import {
   trackerOptions,
   useFilterProjects,
 } from "./IssueFilters";
-import { IssueOpener, IssuePanel } from "./IssuePanel";
+import { IssueOpener } from "./issueLinks";
+import { IssuePanel } from "./IssuePanel";
 import { entryReference, IssueRows } from "./IssueRows";
 import IssuesPage, {
   hiddenProjects,

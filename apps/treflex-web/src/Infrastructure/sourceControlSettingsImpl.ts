@@ -16,6 +16,8 @@ import { implementation, type ResourceImplementation } from "treflex";
 
 import { discoveryOf } from "../sourceControlDiscovery";
 import { inEnvironment, onceConnected } from "./commandsImpl";
+import { followLive } from "./followItems";
+import { connectionStates } from "./issuesImpl";
 import { isServerError } from "./serverError";
 import { onReturn, runCommand, sourceControl } from "./sourceControl";
 import {
@@ -34,6 +36,8 @@ declare module "treflex" {
   interface ResourceTypeRegistry {
     /** Reports the person coming back to the window. */
     windowReturn: { params: {}; message: {} };
+    /** The issue trackers as the server last gave them to anything on this page. */
+    issueTrackers: { params: { EnvironmentId: string }; value: IWireTrackerList };
   }
 }
 
@@ -51,6 +55,67 @@ const encodeTrackers = (value: IssueTrackerConnectionList) =>
   encodeTrackersJson(value) as unknown as IWireTrackerList;
 const decodeBinding = Schema.decodeUnknownSync(wireCodec(IssueTrackerBindProjectInput));
 
+const TRACKERS_FRESH_MS = 30_000;
+
+interface IKnownTrackers {
+  List: IWireTrackerList | null;
+  ReadAt: number;
+  Reading: boolean;
+  Show: Set<(list: IWireTrackerList) => void>;
+}
+
+const known = new Map<string, IKnownTrackers>();
+
+function knownTrackers(environmentId: string): IKnownTrackers {
+  const held = known.get(environmentId) ?? {
+    List: null,
+    ReadAt: Number.NEGATIVE_INFINITY,
+    Reading: false,
+    Show: new Set(),
+  };
+  known.set(environmentId, held);
+  return held;
+}
+
+function learnTrackers(environmentId: string, list: IWireTrackerList): IWireTrackerList {
+  const held = knownTrackers(environmentId);
+  held.List = list;
+  held.ReadAt = Date.now();
+  for (const show of held.Show) show(list);
+  return list;
+}
+
+/** One read serves every message that needs the trackers. A failed one leaves their links as web links. */
+async function refreshTrackers(environmentId: string): Promise<void> {
+  const held = knownTrackers(environmentId);
+  if (held.Reading || Date.now() - held.ReadAt < TRACKERS_FRESH_MS) return;
+  held.Reading = true;
+  try {
+    const list = await inEnvironment(environmentId, request(WS_METHODS.issueTrackersList, {}));
+    learnTrackers(environmentId, encodeTrackers(list));
+  } catch (error) {
+    if (!isServerError(error)) throw error;
+  } finally {
+    held.Reading = false;
+  }
+}
+
+export const issueTrackers: ResourceImplementation<"issueTrackers"> = (
+  { EnvironmentId: id },
+  r,
+) => {
+  const held = knownTrackers(id);
+  const show = (list: IWireTrackerList) => r.expose(list);
+  held.Show.add(show);
+  r.signal.addEventListener("abort", () => held.Show.delete(show));
+  if (held.List !== null) show(held.List);
+  return followLive(r, id, connectionStates, ({ phase }) =>
+    Effect.sync(() => {
+      if (phase === "connected") void refreshTrackers(id);
+    }),
+  );
+};
+
 const signInTarget = (input: { EnvironmentId: string; Provider: string; Host: string }) => ({
   environmentId: EnvironmentId.make(input.EnvironmentId),
   input: { provider: SourceControlProviderKind.make(input.Provider), host: input.Host },
@@ -67,11 +132,14 @@ export const sourceControlSettingsImplementations = [
     ),
   ),
   implementation(listTrackersEffect, async (input, action) =>
-    encodeTrackers(
-      await onceConnected(
-        input.EnvironmentId,
-        request(WS_METHODS.issueTrackersList, {}),
-        action?.signal,
+    learnTrackers(
+      input.EnvironmentId,
+      encodeTrackers(
+        await onceConnected(
+          input.EnvironmentId,
+          request(WS_METHODS.issueTrackersList, {}),
+          action?.signal,
+        ),
       ),
     ),
   ),

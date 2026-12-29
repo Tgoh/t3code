@@ -53,7 +53,7 @@ export function usePullRequestLinksOpenHere() {
   return () => environmentState().Local.ClientSettings?.pullRequestLinksOpenInApp ?? true;
 }
 
-const isModified = (event: MouseEvent) =>
+export const isModified = (event: MouseEvent) =>
   event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 
 // Follows useOpenChangeRequestLink beside it.
