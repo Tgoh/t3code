@@ -164,13 +164,15 @@ describe("a new thread's link", () => {
 
   it("says what's wrong with one it can't read", async () => {
     const at = await opened();
+    const landed = at.selected();
     await at.link("/new");
     await at.link("/new?prompt=x&repo=nonsense");
     expect(at.server.takeToasts()).toMatchObject([
       { Title: "Could not open the link", Description: "This link has no prompt." },
       { Title: "Could not open the link" },
     ]);
-    expect(at.selected()).toBeNull();
+    expect(at.selected()).toBe(landed);
+    expect(at.shown().Draft).toBe("");
   });
 
   it("strips hidden characters and warns of them", async () => {
@@ -235,8 +237,10 @@ describe("a thread's link", () => {
 
   it("opens nothing for a thread on another machine", async () => {
     const at = await opened();
+    const landed = at.selected();
     await at.link(`/env-far/${THREAD_ID}?prompt=x`);
-    expect(at.selected()).toBeNull();
+    expect(at.selected()).toBe(landed);
+    expect(at.shown().Draft).toBe("");
     expect(at.titles()).toEqual(["Could not open the link"]);
   });
 

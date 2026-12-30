@@ -614,6 +614,8 @@ export function Composer(props: {
   question?: IAnswering;
   /** The guard of a view that also holds back the requests it shows. */
   typingGuard?: ITypingGuard;
+  /** Keeps a phone's box from folding to one line while it isn't in use. */
+  expanded?: boolean;
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -779,6 +781,7 @@ export function Composer(props: {
   const takesVoice = () => asked()?.allowCustomAnswer !== false && (voiceOffered() || ownsVoice());
   useShowsDraft(() => (takesVoice() ? draftOwner(held().ThreadId, answerField()) : null));
   const collapsed = () =>
+    props.expanded !== true &&
     !answering() &&
     !ownsVoice() &&
     keys().length === 0 &&
@@ -1468,7 +1471,7 @@ export function Composer(props: {
           event.preventDefault();
           dispatch(cancelHeldSend, session);
         }}
-        class={`${COMPOSER_SURFACE} data-thread-over:inset-ring data-thread-over:inset-ring-primary/70 data-thread-over:bg-accent/45`}
+        class={`${COMPOSER_SURFACE} in-data-hero:order-1 data-thread-over:inset-ring data-thread-over:inset-ring-primary/70 data-thread-over:bg-accent/45`}
         data-collapsed={collapsed() ? "" : undefined}
         data-chat-composer-form="true"
         data-slot="composer-host"

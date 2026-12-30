@@ -160,6 +160,8 @@ export function getDefaultShell(environmentId: string): Omit<IShell, "$Id"> {
 
 const streamState = transientKind("Shell/StreamState", {
   Synchronized: false,
+  /** The server has caught the rows up at least once since the page loaded. */
+  CaughtUp: false,
   /** The rows are the device's copy, and the server hasn't caught them up yet. */
   FromCopy: false,
   /** The device's copy was dropped because the stream ended on it, so the stream reopened without. */
@@ -635,6 +637,7 @@ export const Stream = action(function* Stream(
     yield* pauseNotify(draft);
   } else if (message.Item.kind === "synchronized") {
     stream.Synchronized = true;
+    stream.CaughtUp = true;
     const { throughSequence } = message.Item;
     if (throughSequence !== undefined && throughSequence > draft.LastSequence)
       draft.LastSequence = throughSequence;
@@ -726,6 +729,11 @@ named("Shell", { Stream, Reopen, Keep, NotifyRelease, InboxGrace, Recount });
 
 export function* shellSynchronized(draft: IShell): SelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;
+}
+
+/** Whether the server has listed its projects, which stays true through a lost connection. */
+export function* projectsKnown(draft: IShell): SelectorGenerator<boolean> {
+  return (yield* streamState(draft)).CaughtUp;
 }
 
 export type IThreadStatus = "running" | "waiting" | "failed" | "completed" | "stopped" | "idle";

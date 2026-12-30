@@ -1,6 +1,6 @@
-/** The card that sits on top of the composer, tucked under its rounded top. Tint it with `data-tone="warning"` or `data-tone="error"`. */
+/** The card that sits on top of the composer, tucked under its rounded top, or below a new thread's centred one. Tint it with `data-tone="warning"` or `data-tone="error"`. */
 export const BANNER_FRAME =
-  "-mb-4 rounded-t-[16px] border border-b-0 border-(--banner-outline) text-[0.875rem] [background:linear-gradient(var(--banner-tint),var(--banner-tint)),var(--composer-surface)] [--banner-outline:var(--composer-outline)] [--banner-tint:transparent] data-[tone=error]:[--banner-outline:color-mix(in_srgb,var(--error)_28%,transparent)] data-[tone=error]:[--banner-tint:color-mix(in_srgb,var(--error)_8%,transparent)] data-[tone=warning]:[--banner-outline:color-mix(in_srgb,var(--warning)_28%,transparent)] data-[tone=warning]:[--banner-tint:color-mix(in_srgb,var(--warning)_8%,transparent)]";
+  "in-data-hero:order-3 in-data-hero:mt-2 in-data-hero:mb-0 in-data-hero:rounded-[16px] in-data-hero:border-b in-data-hero:pb-2.5 -mb-4rounded-t-[16px] border border-b-0 border-(--banner-outline) text-[0.875rem] [background:linear-gradient(var(--banner-tint),var(--banner-tint)),var(--composer-surface)] [--banner-outline:var(--composer-outline)] [--banner-tint:transparent] data-[tone=error]:[--banner-outline:color-mix(in_srgb,var(--error)_28%,transparent)] data-[tone=error]:[--banner-tint:color-mix(in_srgb,var(--error)_8%,transparent)] data-[tone=warning]:[--banner-outline:color-mix(in_srgb,var(--warning)_28%,transparent)] data-[tone=warning]:[--banner-tint:color-mix(in_srgb,var(--warning)_8%,transparent)]";
 
 export const BANNER = `${BANNER_FRAME} px-3.5 pt-2.5 pb-6.5`;
 

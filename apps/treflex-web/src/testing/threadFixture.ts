@@ -49,6 +49,8 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "settleThreads",
   "snoozeThreads",
   "archiveThread",
+  "threadCommand",
+  "deleteThreads",
   "discardDraft",
   "undoLatest",
   "toggleSettleOpenThread",
