@@ -2,7 +2,7 @@
 
 Measured 2026-12-29 on `feat/timeline-virtualization` at `c095577a35d`. The script is in [`bench/stream`](../bench/stream/README.md), and the raw runs are [`2026-12-29-typing.json`](../bench/stream/data/2026-12-29-typing.json) and [`2026-12-29-no-typing.json`](../bench/stream/data/2026-12-29-no-typing.json). The no-typing runs are from earlier the same day, at `29c23afdfb0`, and don't include the lighter timeline.
 
-"Treflex, lighter" is treflex with Settings → Labs → "Lighter long threads" on, which draws only the responses near the view. "Treflex" is the default, with it off.
+"Treflex, lighter" is treflex with Settings → Labs → "Lighter long threads" on, which draws only the responses near the view. That's the default. "Treflex" has it off.
 
 These replace the figures of 2026-11-22. The timeline's scroller has since become bottom-anchored (`column-reverse`), and the old script took `scrollTop` 0 for its top, so on the long thread it no longer reached treflex's "Load earlier". Two more things changed in the script: dropped frames are counted against the display's refresh interval, where a run's own median interval let a slow run hide its drops, and each run now scrolls through the thread before the turn. Both clients, Chrome and the thread have changed too, so don't compare the two dates row by row.
 

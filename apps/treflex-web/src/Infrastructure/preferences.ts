@@ -315,7 +315,7 @@ export function readPreferences(): IPreferences {
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
     PanelAnimation: isPanelAnimation(panelAnimation) ? panelAnimation : null,
     ResizeImages: storedResizeImages(),
-    LightTimeline: readJson(KEYS.LightTimeline) === true,
+    LightTimeline: readJson(KEYS.LightTimeline) !== false,
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,

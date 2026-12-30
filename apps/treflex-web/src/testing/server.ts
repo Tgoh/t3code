@@ -144,7 +144,7 @@ export const storedPreferences: IPreferences = {
   CleanupGrant: null,
   DictationShortcut: null,
   ResizeImages: true,
-  LightTimeline: false,
+  LightTimeline: true,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,
