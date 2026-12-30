@@ -72,6 +72,7 @@ For Tam to pick from: chat file links opening in the diff.
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
+- **Start screen** (`apps/web/src/routes/_chat.index.tsx`, `DraftHeroHeadline.tsx`, `NoProjectsHero.tsx`). With no thread open, this client only says "Pick a thread to continue". Stock opens a new thread in the most recent project, with the message box in the middle of the page under a heading that also picks the project, and has its own page for when there are no projects.
 - **Pull requests.** What remains, each piece able to go live alone:
   - Not tried on a real iPhone: the Code and Guide tabs' scrolling, picking lines, and whether the keyboard leaves a line's comment and a reply in view.
 - **Issues** (`apps/web/src/components/issue`). What remains:
