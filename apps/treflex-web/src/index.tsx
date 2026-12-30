@@ -194,7 +194,11 @@ import {
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
 import { moveThreadImpl } from "./Infrastructure/threadWorkspaceImpl";
-import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
+import {
+  composerCaretImpl,
+  focusComposerImpl,
+  focusLandedComposerImpl,
+} from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance, paintTheme } from "./Infrastructure/appearance";
 import { themeBackground } from "./Infrastructure/themeBackground";
@@ -468,6 +472,7 @@ runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);
 runtime.registerImplementation(focusComposerImpl);
+runtime.registerImplementation(focusLandedComposerImpl);
 runtime.registerImplementation(composerCaretImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);

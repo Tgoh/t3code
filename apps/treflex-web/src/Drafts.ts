@@ -12,6 +12,7 @@ import {
 
 import { threadStarted } from "./checkout";
 import { type IEnvironment, leaveThread, sessionOf } from "./Environment";
+import { land } from "./homeDraft";
 import {
   type INewThreadDraft,
   storeDraftEffect,
@@ -115,6 +116,7 @@ export const discardDraft = action(function* discardDraft(
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
   yield* offerUndo(draft, { Action: "discard", ThreadId: threadId, Place: null, Steps: [] });
   yield* leaveThread(draft, threadId);
+  yield* land(draft);
 });
 
 /** Puts a discarded draft back, or returns false when its project has gone since. */

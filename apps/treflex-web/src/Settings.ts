@@ -43,6 +43,7 @@ import {
   openDiagnostics,
 } from "./DiagnosticsPage";
 import { followLive, type IEnvironment } from "./Environment";
+import { land } from "./homeDraft";
 import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
 import {
   type IAddress,
@@ -165,6 +166,7 @@ export const openView = action(function* openView(
   const covered = draft.Local.View !== null;
   yield* showView(draft, view);
   yield* syncAddress(draft);
+  yield* land(draft);
   const selected = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
   if (selected !== undefined) yield* handOff(followCheckout(selected));
   if (covered && view === null) yield* handOff(visitShown(draft.Replica.Shell, { Again: true }));

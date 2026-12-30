@@ -6,6 +6,8 @@ import {
   type IComposerCaret,
   type IComposerCaretRequest,
 } from "../composerFocus";
+import { isEditable } from "../keybindings";
+import { ON_SCREEN_KEYBOARD_QUERY } from "../viewport";
 
 interface IFocusComposer extends Effect {
   $Type: "focusComposer";
@@ -34,5 +36,21 @@ export const focusComposerEffect = defineEffect<IFocusComposer, void>("focusComp
 });
 
 export const focusComposerImpl = implementation(focusComposerEffect, () => {
+  window.dispatchEvent(new CustomEvent(FOCUS_OPEN_COMPOSER_EVENT));
+});
+
+interface IFocusLandedComposer extends Effect {
+  $Type: "focusLandedComposer";
+}
+
+/** Puts the caret in the box of a new thread nobody asked for, unless it's in use or raises a keyboard. */
+export const focusLandedComposerEffect = defineEffect<IFocusLandedComposer, void>(
+  "focusLandedComposer",
+  { settles: "sync" },
+);
+
+export const focusLandedComposerImpl = implementation(focusLandedComposerEffect, () => {
+  if (isEditable(document.activeElement)) return;
+  if (window.matchMedia(ON_SCREEN_KEYBOARD_QUERY).matches) return;
   window.dispatchEvent(new CustomEvent(FOCUS_OPEN_COMPOSER_EVENT));
 });

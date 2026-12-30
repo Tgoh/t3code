@@ -204,6 +204,7 @@ import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastruct
 import { toastFailure } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
 import type { IAgentStop } from "./lineage";
+import { afterDelete, beforeDelete, land, landAfterLoss, landElsewhere } from "./homeDraft";
 import { type ILinkQuestion, openPromptLink, releaseLinks } from "./linkedPrompt";
 import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
@@ -1114,7 +1115,7 @@ export const openSearchResult = action(function* openSearchResult(
   yield* openFindOn(session, yield* select(colorScheme, draft), find);
 });
 
-function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
+export function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
   yield* resource(draft, "Notify/Device").opened(threadId);
   yield* placeThread(draft, threadId);
 }
@@ -1240,7 +1241,7 @@ function* addressedDraft(
   return held.ThreadId;
 }
 
-function* seedModel(
+export function* seedModel(
   draft: IEnvironment,
   session: IThreadSession,
   projectId: string,
@@ -1336,25 +1337,33 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
 
 /**
  * Sends a thread command and hands back the server's refusal, or null once it's taken. A settle,
- * snooze or unpin can then be undone for a while.
+ * snooze or unpin can then be undone for a while. `together` is every thread the same press deletes.
  */
 export function* tryThreadCommand(
   draft: IEnvironment,
   threadId: string,
   command: IThreadCommand,
+  together: readonly string[] = [],
 ): OpenGenerator<ServerError | null> {
   const undo = yield* planUndo(draft, threadId, command.Kind);
+  // Only an open thread's stream reports a deletion; the shell doesn't say why a row left.
+  const deletes = command.Kind === "delete" && command.OnlyIfUnused !== true;
+  const next = deletes ? yield* beforeDelete(draft, threadId, together) : null;
   const [failure] = yield* attempt(
     open(sendThreadCommand(draft.EnvironmentId, threadId, command)),
     ServerError,
   );
-  if (failure) return failure;
+  if (failure) {
+    if (deletes) yield* afterDelete(draft, threadId, null);
+    return failure;
+  }
   if (command.Kind === "delete") yield* withdrawUndo(draft, threadId);
   yield* withdrawOvertaken(draft, threadId, command.Kind);
   if (undo !== null) yield* offerUndo(draft, undo);
-  // Only an open thread's stream reports a deletion; the shell doesn't say why a row left.
-  if (command.Kind === "delete" && command.OnlyIfUnused !== true)
+  if (deletes) {
     yield* forgetSession(draft, threadId);
+    yield* afterDelete(draft, threadId, next);
+  }
   return null;
 }
 
@@ -1452,7 +1461,7 @@ export const deleteThreads = action(function* deleteThreads(
 ): OpenGenerator {
   let first: ServerError | null = null;
   for (const threadId of threadIds) {
-    const failure = yield* tryThreadCommand(draft, threadId, { Kind: "delete" });
+    const failure = yield* tryThreadCommand(draft, threadId, { Kind: "delete" }, threadIds);
     first ??= failure;
   }
   if (first !== null) yield* toastFailure("Failed to delete threads", first);
@@ -1611,6 +1620,7 @@ export const projectCommand = action(function* projectCommand(
   }
   if (command.Kind !== "delete") return true;
   for (const threadId of draftsIn(draft, projectId)) yield* forgetSession(draft, threadId);
+  yield* landElsewhere(draft, projectId);
   return true;
 });
 
@@ -1650,6 +1660,7 @@ export const removeProject = action(
     );
     if (failure) return failure.message;
     for (const threadId of threadIds) yield* forgetSession(draft, threadId);
+    yield* landElsewhere(draft, projectId);
     return null;
   },
   { whileRunning: "ignore" },
@@ -1938,6 +1949,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     losePane(draft, ThreadId);
     delete draft.Replica.OpenThreads[ThreadId];
     yield* forgetSession(draft, ThreadId);
+    yield* landAfterLoss(draft, ThreadId);
   },
   *"Workflows/Picked"(draft, picked) {
     const { View } = draft.Local;
@@ -1979,6 +1991,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     // A row the shell still holds as asking for approval would reopen the missing thread for ever.
     if (placed) yield* followLive(draft);
     yield* dropCopy(draft, ThreadId);
+    yield* landAfterLoss(draft, ThreadId);
   },
   *"Thread/RequestsSettled"(draft, { ThreadId, PendingIds, UnansweredIds }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -2047,6 +2060,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Shell/ProjectsChanged"(draft) {
     yield* closeFilteredNotifications(draft);
+    yield* land(draft);
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
     if (session === undefined) return;
     yield* handOff(followCheckout(session));
@@ -2159,6 +2173,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Shell/Synchronized"(draft) {
     yield* readStoredDrafts(draft);
     yield* releaseLinks(draft);
+    yield* land(draft);
     yield* handOff(loadShellRow(draft));
     yield* handOff(fillSettled(draft));
     for (const session of Object.values(draft.Local.ThreadSessions))
@@ -2265,6 +2280,7 @@ export const Config = action(function* Config(
     if (item.type === "snapshot" || item.type === "settingsUpdated") yield* followTools(draft);
     if (item.type === "snapshot") {
       yield* releaseLinks(draft);
+      yield* land(draft);
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
       yield* handOff(followPanels(draft));

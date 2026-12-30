@@ -36,6 +36,9 @@ import {
   shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
+import { createComposerGlide } from "./composerGlide";
+import { HomeView, NewThreadHeadline } from "./NewThreadHero";
+import { DEFAULT_PANEL_ANIMATION_MS } from "./settingsPages";
 import { openDevicePicker } from "./DeviceTabs";
 import Dictation, { releaseDictation } from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
@@ -104,6 +107,7 @@ import ThreadSession, {
   projectId,
   projectName as projectNameSelector,
   searchRoot,
+  startingThread,
   toggleRightPanel,
   type IThreadSession,
 } from "./ThreadSession";
@@ -113,8 +117,8 @@ import { draftSurfaceActions, type ISurfaceKind } from "./surfaces";
 import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { installMenuPress } from "./ui/menuPress";
+import { Empty, EmptyDescription, EmptyHeader } from "./ui/Empty";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { Presence, usePresence } from "./ui/Presence";
@@ -187,6 +191,14 @@ const PullRequestsView = lazy(async () => {
   return { default: view };
 });
 
+/**
+ * What stands above a new thread's message box, which it holds near the middle of the page. It
+ * gives its height up to a box that would run off the foot. The keyboard's rule uses the height the
+ * page has without one, so the box stays put as it opens.
+ */
+const HEADROOM =
+  "pointer-events-none! flex min-h-0 shrink! flex-col justify-end overflow-hidden pb-4 [--under-lane:calc(var(--composer-gap,21px)+var(--safe-bottom))] basis-[max(0px,calc(50%+var(--under-lane)/2-5rem))] [@media(max-height:34rem)]:basis-[max(0px,calc(100%+var(--under-lane)-12rem))] [:root[data-keyboard=open]_&]:basis-[calc(50dvh-var(--workspace-topbar-height)/2-5rem)]";
+
 const NewThreadViewBody = () => {
   const session = useProvider(ThreadSession);
   const sessionProjectName = useSelect(projectNameSelector, session);
@@ -227,6 +239,16 @@ const NewThreadViewBody = () => {
       Run: () => void dispatch(toggleRightPanel, session),
     },
   ];
+  const sessionStarting = useSelect(startingThread, session);
+  const centred = () => !sessionStarting();
+  let lane: HTMLDivElement | undefined;
+  createComposerGlide({
+    lane: () => lane,
+    centred,
+    threadId: () => sessionState().ThreadId,
+    duration: () =>
+      environmentState().Local.Preferences.PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
+  });
   let stage!: HTMLDivElement;
   onSettled(() => {
     const observer = new ResizeObserver(() =>
@@ -275,8 +297,17 @@ const NewThreadViewBody = () => {
           />
           <FloatingBrowser stage={details} />
           <div class="min-h-0 flex-1" />
-          <div class={COMPOSER_LANE}>
-            <Composer />
+          <div
+            ref={(element) => (lane = element)}
+            class={`${COMPOSER_LANE} data-hero:top-0 data-hero:flex data-hero:flex-col data-hero:*:shrink-0`}
+            data-hero={centred() ? "" : undefined}
+          >
+            <Show when={centred()}>
+              <div class={HEADROOM}>
+                <NewThreadHeadline />
+              </div>
+            </Show>
+            <Composer expanded={centred()} />
           </div>
         </div>
         <Show when={sessionState().Terminal.Open}>
@@ -861,27 +892,7 @@ const EnvironmentMainBody = () => {
   const sidebar = useSidebarSheet();
   return (
     <main class="h-full min-h-0 min-w-0 bg-background" inert={sidebar.open()}>
-      <Switch
-        fallback={
-          <div class="flex h-full min-h-0 flex-col">
-            <Show when={sidebar.sheet() || sidebar.collapsed()}>
-              <PageHeader>
-                <SidebarToggle />
-              </PageHeader>
-            </Show>
-            <Empty>
-              <div class="w-full max-w-lg px-8 py-12">
-                <EmptyHeader wide>
-                  <EmptyTitle>Pick a thread to continue</EmptyTitle>
-                  <EmptyDescription>
-                    Select an existing thread or create a new one to get started.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </div>
-            </Empty>
-          </div>
-        }
-      >
+      <Switch fallback={<HomeView />}>
         <Match
           when={(() => {
             const view = environmentState().Local.View;

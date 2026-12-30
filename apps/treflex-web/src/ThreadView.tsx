@@ -29,6 +29,8 @@ import {
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { resumeComposerGlide } from "./composerGlide";
+import { DEFAULT_PANEL_ANIMATION_MS } from "./settingsPages";
 import { useTypingGuard } from "./composerTypingGuard";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
@@ -1189,6 +1191,11 @@ const ThreadConversationBody = (
     });
     // Border box: the keyboard changes only the lane's bottom padding.
     laneObserver.observe(lane, { box: "border-box" });
+    resumeComposerGlide(
+      sessionState().ThreadId,
+      lane,
+      environmentState().Local.Preferences.PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
+    );
     // The stage shrinks under an opening keyboard with no change to the content or the lane.
     const stageObserver = new ResizeObserver(() => {
       props.onStageSize?.({ Width: stage.clientWidth, Height: stage.clientHeight });

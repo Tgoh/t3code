@@ -1842,6 +1842,16 @@ function* becomeThread(draft: IThreadSession): ActionGenerator {
   yield* publishToNearest(draft, "Thread/Started", { ThreadId: draft.ThreadId });
 }
 
+// Follows shouldDockDraftHeroForSubmission in apps/web/src/components/ChatView.logic.ts.
+/** Whether a new thread's message is on its way, once nothing here can still refuse it. */
+export function* startingThread(draft: IThreadSession): SelectorGenerator<boolean> {
+  return (
+    draft.UnansweredSend !== undefined &&
+    draft.SeveralModels === undefined &&
+    (yield* inFlight(send, draft))
+  );
+}
+
 function* startedInShell(draft: IThreadSession): SelectorGenerator<boolean> {
   return threadStarted((yield* getData(draft, "Replica"))?.Shell.Threads[draft.ThreadId]);
 }

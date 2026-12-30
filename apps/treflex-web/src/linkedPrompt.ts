@@ -36,6 +36,7 @@ import {
   selectThread,
   sessionOf,
 } from "./Environment";
+import { fillHome } from "./homeDraft";
 import { scratchProjectEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
@@ -256,7 +257,11 @@ export const openPromptLink = action(function* openPromptLink(
   path: string,
 ): OpenGenerator {
   if (!(yield* serverKnown(draft))) yield* AwaitServer.ask(draft, {});
-  const url = new URL(path, "https://app.invalid");
+  yield* followLink(draft, new URL(path, "https://app.invalid"));
+  yield* fillHome(draft);
+});
+
+function* followLink(draft: IEnvironment, url: URL): OpenGenerator {
   if (url.pathname !== "/new") {
     yield* openThreadPrompt(draft, url);
     return;
@@ -264,7 +269,7 @@ export const openPromptLink = action(function* openPromptLink(
   const link = parseNewThreadLink(url.search);
   if (link.ok) yield* openNewThreadLink(draft, link.value);
   else yield* toast({ Kind: "error", Title: NOT_OPENED, Description: link.error });
-});
+}
 
 export const dropLinkQuestion = action(function* dropLinkQuestion(
   draft: IEnvironment,

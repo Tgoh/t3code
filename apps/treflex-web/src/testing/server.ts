@@ -483,6 +483,7 @@ export async function connect({
     },
     clockNow: () => device.Now,
     focusComposer: () => {},
+    focusLandedComposer: () => {},
     toast: ({ $Type: _type, ...request }) => {
       toasts.push(request);
     },

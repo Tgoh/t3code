@@ -76,7 +76,7 @@ export function ComposerContext(props: {
   return (
     <Show when={isDraft() || persists()}>
       <div
-        class={`@container flex w-full items-center gap-1 overflow-x-clip px-2 pt-2 empty:hidden pointer-coarse:gap-4 ${isDraft() ? "" : "surface-glass in-data-side-pane:hidden"}`}
+        class={`@container in-data-hero:order-2 flex w-full items-center gap-1 overflow-x-clip px-2 pt-2 empty:hidden pointer-coarse:gap-4 ${isDraft() ? "" : "surface-glass in-data-side-pane:hidden"}`}
         data-composer-context=""
         onPointerDown={press}
         onMouseDown={press}

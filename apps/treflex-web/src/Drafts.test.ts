@@ -247,11 +247,11 @@ describe("discarding a draft", () => {
     const app = await open({ d1: kept("a", "Idea") });
     await app.select("d1");
     await app.discard("d1");
-    expect(app.local().SelectedThreadId).toBeNull();
+    const fresh = app.local().SelectedThreadId!;
+    expect(fresh).not.toBe("d1");
+    expect(app.server.session(fresh)).toMatchObject({ Draft: "", NewThreadProjectId: "a" });
     expect(app.ids()).toEqual([]);
     expect(app.stored.Drafts.has("d1")).toBe(false);
-    await app.server.runtime.dispatch(newThread, app.envId, "a");
-    expect(app.local().SelectedThreadId).not.toBe("d1");
 
     await app.undo();
     expect(app.local().ThreadUndo).toMatchObject({

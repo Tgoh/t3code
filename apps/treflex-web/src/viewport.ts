@@ -7,6 +7,7 @@ import {
   createRenderEffect,
   createSignal,
   onCleanup,
+  untrack,
   useContext,
 } from "solid-js";
 
@@ -333,10 +334,13 @@ export function createSidebarSheet(
   },
 ) {
   const [open, setOpen] = createSignal(false);
+  let last = untrack(selection);
   createRenderEffect(
     selection,
-    () => {
-      setOpen(false);
+    (selected) => {
+      // With nothing open before, the app chose this one, not the person at the open sheet.
+      if (last !== null) setOpen(false);
+      last = selected;
     },
     { defer: true },
   );

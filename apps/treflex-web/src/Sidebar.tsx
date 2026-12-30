@@ -148,6 +148,7 @@ import {
   toggleProjectScope,
   toggleShelf,
 } from "./Preferences";
+import { goHome } from "./homeDraft";
 import { confirmThreadUnpin, openView, writeSetting } from "./Settings";
 import { SNOOZE_OPTIONS_ID } from "./settingsPages";
 
@@ -810,16 +811,27 @@ const SidebarBody = () => {
             )}
           </Show>
           <SidebarToggle inSidebar />
-          <span
-            class={`relative inline-flex items-baseline gap-1 text-[0.875rem] font-medium tracking-tight ${stage().Art === null ? "text-foreground" : "text-white"}`}
+          <button
+            type="button"
+            aria-label="T3 Code home"
+            class={`relative inline-flex h-7 cursor-pointer items-center rounded-md border-0 bg-transparent p-0 [font-family:inherit] text-[0.875rem] font-medium tracking-tight outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset ${stage().Art === null ? "text-foreground" : "text-white"}`}
+            onClick={() => {
+              sheet.choseThread();
+              void dispatch(goHome, environment);
+              navigation.focusComposer();
+            }}
           >
-            <T3Mark />
-            <span
-              class={stage().Art === null ? "text-muted-foreground" : "text-[rgb(255_255_255/70%)]"}
-            >
-              Code
+            <span class="inline-flex items-baseline gap-1">
+              <T3Mark />
+              <span
+                class={
+                  stage().Art === null ? "text-muted-foreground" : "text-[rgb(255_255_255/70%)]"
+                }
+              >
+                Code
+              </span>
             </span>
-          </span>
+          </button>
           <Show when={stage().Pill}>
             {(pill) => (
               <Badge class="ml-3" size="sm" variant="secondary">

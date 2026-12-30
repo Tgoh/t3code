@@ -63,6 +63,10 @@ describe("createSidebarSheet", () => {
     sidebar.setOpen(true);
     flush();
     expect(sidebar.open()).toBe(true);
+    // The new thread the app lands on, under someone already looking through the sheet.
+    setSelection("draft-1");
+    flush();
+    expect(sidebar.open()).toBe(true);
     setSelection("thread-1");
     flush();
     expect(sidebar.open()).toBe(false);
