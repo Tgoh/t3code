@@ -28,7 +28,6 @@ import {
 } from "./recentThreads";
 import Shell, {
   activityAt,
-  backgroundRows,
   type IShell,
   sidebarStatus,
   sidebarThreads,
@@ -147,12 +146,9 @@ function createSwitcher() {
 function useStatus() {
   const shell = useProvider(Shell);
   const requests = useSelect(subagentRequests, shell);
-  const background = useSelect(backgroundRows, shell);
   const connection = useRowConnection();
   return (thread: IWireThreadShell) =>
-    shownStatus(
-      sidebarStatus(thread, requests()[thread.id], connection(), background()[thread.id]),
-    );
+    shownStatus(sidebarStatus(thread, requests()[thread.id], connection()));
 }
 
 function RecentThreadRow(props: {

@@ -80,7 +80,6 @@ import { orderProjects, toSortableThread } from "./projectOrder";
 import { type IPaletteView, useNavigation } from "./navigation";
 import Shell, {
   activityAt,
-  backgroundRows,
   isSnoozed,
   sidebarStatus,
   sidebarThreads,
@@ -760,18 +759,10 @@ function ThreadStatusLabel(props: { threadId: string }) {
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
-  const shellBackgroundRows = useSelect(backgroundRows, shell);
   const shown = () => {
     const thread = shellState().Threads[props.threadId];
     if (thread === undefined) return null;
-    const status = shownStatus(
-      sidebarStatus(
-        thread,
-        shellSubagentRequests()[props.threadId],
-        undefined,
-        shellBackgroundRows()[props.threadId],
-      ),
-    );
+    const status = shownStatus(sidebarStatus(thread, shellSubagentRequests()[props.threadId]));
     return status === null
       ? null
       : { Tone: STATUS_TONE[status], Label: statusLabel(status, thread) };

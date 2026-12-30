@@ -216,7 +216,6 @@ import type { IThreadGroup } from "./threadGroups";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
   childInputs,
-  followInbox,
   getDefaultShell,
   holdOlderRows,
   holdOpenedRows,
@@ -540,7 +539,6 @@ const followAddress = action(function* followAddress(
     if (threadId !== null && threadId !== previous) yield* showThread(draft, threadId);
     if (threadId === null && previous !== null) {
       draft.Local.SelectedThreadId = null;
-      yield* handOff(followInbox(draft.Replica.Shell));
       yield* followLive(draft);
     }
     yield* openView(draft, held.View);
@@ -1132,7 +1130,6 @@ function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
   if (draft.Local.SelectedThreadId !== threadId) yield* leaveFind(draft);
   draft.Local.SelectedThreadId = threadId;
   draft.Local.Drafts.Opened = newThreadDraft(draft.Local.ThreadSessions[threadId]);
-  yield* handOff(followInbox(draft.Replica.Shell));
   yield* followLive(draft);
   yield* handOff(loadShellRow(draft, { Opened: true }));
 }
@@ -1142,7 +1139,6 @@ export function* leaveThread(draft: IEnvironment, threadId: string): ActionGener
   if (draft.Local.SelectedThreadId !== threadId) return;
   yield* leaveFind(draft);
   draft.Local.SelectedThreadId = null;
-  yield* handOff(followInbox(draft.Replica.Shell));
   yield* syncAddress(draft, false);
   yield* followLive(draft);
 }

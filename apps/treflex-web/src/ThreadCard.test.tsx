@@ -14,7 +14,7 @@ const STARTED = "2026-01-01T00:00:00.000Z";
 async function card() {
   const server = await connect();
   let sequence = 0;
-  const send = async (status: string, goal: string | null) => {
+  const send = async (status: string, goal: string | null, extra: object = {}) => {
     sequence += 1;
     const thread = {
       id: "t-1",
@@ -30,6 +30,7 @@ async function card() {
       modelSelection: { instanceId: "devReplay", model: "showcase" },
       lineage: { rootThreadId: "t-1", parentThreadId: null, relationshipToParent: null },
       goal: goal === null ? null : { objective: "Ship it", status: goal },
+      ...extra,
     };
     await server.sendShell({
       kind: "snapshot",
@@ -66,8 +67,30 @@ async function card() {
     host.remove();
   });
   flush();
-  return { send, text: () => host.textContent ?? "" };
+  return {
+    send,
+    text: () => host.textContent ?? "",
+    titleMuted: () => host.querySelector("span.line-clamp-2")!.hasAttribute("data-muted"),
+  };
 }
+
+it("a row waiting on background work mutes its title only once its reply is read", async () => {
+  const { send, text, titleMuted } = await card();
+  expect(titleMuted()).toBe(true);
+  const over = (lastVisitedAt: string) =>
+    send("completed", null, {
+      activeRunId: null,
+      latestRunCompletedAt: STARTED,
+      lastVisitedAt,
+      pendingBackgroundTasks: [{ taskId: "b", kind: "command", description: "Run the tests" }],
+    });
+  await over("2025-12-31T00:00:00.000Z");
+  expect(text()).toContain("Waiting");
+  expect(titleMuted()).toBe(false);
+  await over("2026-01-02T00:00:00.000Z");
+  expect(text()).toContain("Waiting");
+  expect(titleMuted()).toBe(true);
+});
 
 it("a row says Goal in place of Working only while its thread works towards an active goal", async () => {
   const { send, text } = await card();

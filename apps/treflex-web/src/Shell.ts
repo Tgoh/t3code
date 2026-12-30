@@ -97,6 +97,7 @@ import {
   isWorkingIn,
   observeInbox,
 } from "./inbox";
+import { likelyWait } from "./likelyWait";
 import { faviconKey, faviconTarget, type IProjectFaviconTarget } from "./projectIcon";
 import type { IWireProject, IWireShellItem, IWireThreadShell } from "./Infrastructure/wire";
 import { threadStarted, visibleThreadId } from "./checkout";
@@ -1111,18 +1112,17 @@ export function statusInput(
 }
 
 // Follows resolveSidebarThreadStatus in apps/web/src/components/sidebar/SidebarThreadRow.tsx,
-// without its woke state. A finished plan or an unread reply is ready or done here even while
-// background work runs, where stock shows that work: `threadWorking` counts it as the user's.
-// `working` is the thread's entry in `backgroundRows`, which a sidebar row must pass if it has one.
+// without its woke state. A finished plan is ready or done here even while background work runs,
+// where stock shows that work: `threadWorking` counts it as the user's.
 export function sidebarStatus(
   thread: IWireThreadShell,
   subagent: ISubagentRequest | undefined,
   connection?: IRowConnection,
-  working = threadWorking(thread, subagent),
 ): ISidebarStatus {
-  const input = statusInput(thread, subagent, connection);
+  const input = statusInput(withLikelyWaits(thread), subagent, connection);
   const status = resolveThreadListRowStatus(input);
-  if (status !== "ready" && (working || !isAgentsTurn(status))) return status;
+  if (status !== "ready" && (!isAgentsTurn(status) || threadWorking(thread, subagent)))
+    return status;
   return hasUnseenCompletion(input) ? "done" : "ready";
 }
 
@@ -1149,16 +1149,41 @@ export interface ISidebarSections {
 
 const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
+/**
+ * A finished thread, with the commands that read as a wait marked as one. Only a row's look and
+ * place go by it: a wrong guess mustn't hold back a notification.
+ */
+function withLikelyWaits(thread: IWireThreadShell): IWireThreadShell {
+  const tasks = thread.pendingBackgroundTasks ?? [];
+  if (
+    thread.status !== "completed" ||
+    thread.activeRunId != null ||
+    thread.activityRunStatus != null ||
+    !tasks.some(likelyWait)
+  )
+    return thread;
+  return {
+    ...thread,
+    pendingBackgroundTasks: tasks.map((task) =>
+      likelyWait(task) ? { ...task, awaited: true as const } : task,
+    ),
+  };
+}
+
 /** The thread's turn has ended, and only background work keeps it from being finished. */
 export const onlyBackgroundRuns = (thread: IWireThreadShell): boolean =>
   thread.latestRunId !== null &&
   !ACTIVE_RUN.has(thread.status) &&
   thread.activeRunId == null &&
   thread.activityRunStatus == null &&
-  backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
+  backgroundWorkHoldsCompletion(withLikelyWaits(thread).pendingBackgroundTasks ?? []);
 
-// Follows isThreadWorking in packages/client-runtime/src/state/threadInbox.ts, except that a reply
-// the user hasn't read is theirs to act on while background work runs.
+/** Whether the thread's latest reply is unread while background work goes on. */
+export const repliedOverWork = (thread: IWireThreadShell): boolean =>
+  onlyBackgroundRuns(thread) && hasUnseenCompletion(statusInput(thread, undefined));
+
+// Follows isThreadWorking in packages/client-runtime/src/state/threadInbox.ts, except that it goes
+// by `withLikelyWaits`.
 export function threadWorking(
   thread: IWireThreadShell,
   subagent: ISubagentRequest | undefined,
@@ -1167,10 +1192,8 @@ export function threadWorking(
   if (request !== null && request.kind !== "auth_refresh") return false;
   if (waitsOnUser(thread) || subagent !== undefined) return false;
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
-  const runtime = runtimeStatus(thread);
+  const runtime = runtimeStatus(withLikelyWaits(thread));
   if (runtime === null || (!ACTIVE_RUN.has(runtime) && runtime !== "idle")) return false;
-  if (onlyBackgroundRuns(thread) && hasUnseenCompletion(statusInput(thread, subagent)))
-    return false;
   const runSettled =
     thread.latestRunId !== null &&
     !ACTIVE_RUN.has(thread.status) &&
@@ -1179,21 +1202,17 @@ export function threadWorking(
 }
 
 // Follows the `actionable`, `excluded` and `placement` checks of createInboxReturnTracker in
-// packages/client-runtime/src/state/threadInbox.ts, except that a pinned thread isn't excluded: its
-// row's look takes the grace, though its place doesn't.
+// packages/client-runtime/src/state/threadInbox.ts.
 function inboxFacts(
   thread: IWireThreadShell,
   subagent: ISubagentRequest | undefined,
   now: number,
-  wasWorking: boolean | undefined,
-  isOpen: boolean,
+  wasWorking: boolean,
 ): IInboxFacts {
   const request = thread.pendingRuntimeRequest;
   const ended = runCompletedAt(thread);
   const endedAt = ended === null ? NaN : Date.parse(ended);
-  // Opening a thread reads its reply, which must not move the row until the user leaves it.
-  const heldOpen = isOpen && wasWorking === false && onlyBackgroundRuns(thread);
-  const working = !heldOpen && threadWorking(thread, subagent);
+  const working = threadWorking(thread, subagent);
   return {
     Id: thread.id,
     Working: working,
@@ -1208,6 +1227,7 @@ function inboxFacts(
     Excluded:
       thread.archivedAt != null ||
       thread.deletedAt != null ||
+      thread.pinnedAt != null ||
       thread.settledOverride === "settled" ||
       isSnoozed(thread, now, subagent),
     Placement:
@@ -1278,15 +1298,8 @@ const listedFacts = (now: number) =>
   function* listedFacts(draft: IShell): SelectorGenerator<IInboxFacts[]> {
     const { Entries } = yield* inboxOf(draft);
     const subagents = yield* subagentRequests(draft);
-    const openId = yield* sidebarRowThreadId(draft);
     return (yield* listedThreads(draft)).map((thread) =>
-      inboxFacts(
-        thread,
-        subagents[thread.id],
-        now,
-        Entries[thread.id]?.Working,
-        thread.id === openId,
-      ),
+      inboxFacts(thread, subagents[thread.id], now, Entries[thread.id]?.Working === true),
     );
   };
 
@@ -1381,22 +1394,6 @@ function* announce(draft: IShell, notes: IThreadNotification[]): ActionGenerator
 /** Which threads read as working, with the exit grace stock gives them. */
 export function* shellInbox(draft: IShell): SelectorGenerator<IInbox> {
   return yield* inboxOf(draft);
-}
-
-const NO_BACKGROUND_ROWS: Record<string, boolean> = {};
-
-/** For each thread only background work keeps busy, whether its row reads as working. */
-export function* backgroundRows(draft: IShell): SelectorGenerator<Record<string, boolean>> {
-  const held = Object.values(draft.Threads).filter(onlyBackgroundRuns);
-  if (held.length === 0) return NO_BACKGROUND_ROWS;
-  const inbox = yield* inboxOf(draft);
-  const subagents = yield* subagentRequests(draft);
-  return Object.fromEntries(
-    held.map((thread) => [
-      thread.id,
-      isWorkingIn(inbox, thread.id, threadWorking(thread, subagents[thread.id])),
-    ]),
-  );
 }
 
 function failureEdgeAt(thread: IWireThreadShell): string | null | undefined {

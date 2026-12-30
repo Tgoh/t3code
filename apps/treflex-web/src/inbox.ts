@@ -26,11 +26,11 @@ export interface IInbox {
 /** One thread as the tracker sees it. */
 export interface IInboxFacts {
   Id: string;
-  /** `threadWorking`, except while the open row keeps its place. */
+  /** `threadWorking`. */
   Working: boolean;
   /** It asks for the user: a request, a failure, a guest message or a plan to act on. */
   Actionable: boolean;
-  /** Archived, deleted, settled or snoozed. */
+  /** Archived, deleted, pinned, settled or snoozed. */
   Excluded: boolean;
   Placement: string | null;
   /** When its latest run ended, if it did. */

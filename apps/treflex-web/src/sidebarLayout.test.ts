@@ -226,23 +226,23 @@ describe("the order inside a project folder", () => {
       "pinned-busy",
       "pinned-read",
       "read",
-      "replied",
       "asks",
       "failed",
       "busy",
       "background",
+      "replied",
     ]);
   });
 
   it("keeps a thread that just stopped among the working ones through its grace", () => {
     const inbox = { Entries: { read: entry(true) }, Returns: {} };
     expect(order({ Inbox: inbox }).slice(2)).toEqual([
-      "replied",
       "asks",
       "failed",
       "busy",
       "read",
       "background",
+      "replied",
     ]);
   });
 

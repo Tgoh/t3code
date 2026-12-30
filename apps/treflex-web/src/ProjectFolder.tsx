@@ -32,7 +32,6 @@ import type { IProjectCommand } from "./Infrastructure/commandEffects";
 import type { IWireProject } from "./Infrastructure/wire";
 import { unloadedCount } from "./olderSettled";
 import Shell, {
-  backgroundRows,
   type IProjectFolder,
   isAgentsTurn,
   type ISidebarStatus,
@@ -290,20 +289,12 @@ export function FolderHeader(props: {
   const shell = useProvider(Shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
   const title = () => props.folder.Project?.title ?? "Unknown project";
-  const shellBackgroundRows = useSelect(backgroundRows, shell);
   const openThreadId = useSelect(sidebarRowThreadId, shell);
   // The open thread's row still shows under its closed folder.
   const hiddenThreads = () => props.folder.Threads.filter((thread) => thread.id !== openThreadId());
   const dot = () =>
     folderDot(
-      hiddenThreads().map((thread) =>
-        sidebarStatus(
-          thread,
-          shellSubagentRequests()[thread.id],
-          undefined,
-          shellBackgroundRows()[thread.id],
-        ),
-      ),
+      hiddenThreads().map((thread) => sidebarStatus(thread, shellSubagentRequests()[thread.id])),
     );
   return (
     <li>

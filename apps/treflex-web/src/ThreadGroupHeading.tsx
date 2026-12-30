@@ -27,13 +27,7 @@ import {
 import { minute } from "./Infrastructure/clock";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import { PullRequestGlyph } from "./pullRequestLook";
-import Shell, {
-  backgroundRows,
-  canSnooze,
-  sidebarRowThreadId,
-  sidebarStatus,
-  subagentRequests,
-} from "./Shell";
+import Shell, { canSnooze, sidebarRowThreadId, sidebarStatus, subagentRequests } from "./Shell";
 import {
   type IShownStatus,
   shownStatus,
@@ -87,7 +81,6 @@ export function ThreadGroupHeading(props: {
   const environmentMinute = useSelect(minute, environment);
   const shell = useProvider(Shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
-  const shellBackgroundRows = useSelect(backgroundRows, shell);
   const openThreadId = useSelect(sidebarRowThreadId, shell);
   const group = () => props.heading.Group;
   const members = () => props.heading.Members;
@@ -100,14 +93,7 @@ export function ThreadGroupHeading(props: {
     let best: { Status: IShownStatus; Label: string; Rank: number } | null = null;
     for (const thread of members()) {
       if (thread.id === openThreadId()) continue;
-      const status = shownStatus(
-        sidebarStatus(
-          thread,
-          shellSubagentRequests()[thread.id],
-          undefined,
-          shellBackgroundRows()[thread.id],
-        ),
-      );
+      const status = shownStatus(sidebarStatus(thread, shellSubagentRequests()[thread.id]));
       const rank = status === null ? undefined : STATUS_RANK[status];
       if (status !== null && rank !== undefined && (best === null || rank < best.Rank))
         best = { Status: status, Label: statusLabel(status, thread), Rank: rank };

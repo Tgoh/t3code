@@ -63,7 +63,6 @@ import { canChangeProject } from "./moveThread";
 import { useNavigation } from "./navigation";
 import Shell, {
   activityAt,
-  backgroundRows,
   canArchive,
   canMarkUnread,
   canSnooze,
@@ -73,6 +72,7 @@ import Shell, {
   isSnoozed,
   listStatus,
   onlyBackgroundRuns,
+  repliedOverWork,
   rowConnection,
   runtimeStatus,
   sidebarStatus,
@@ -543,7 +543,6 @@ export function ThreadCard(props: {
   const shellState = useEntity(shell);
   const shellSidebarRowThreadId = useSelect(sidebarRowThreadId, shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
-  const shellBackgroundRows = useSelect(backgroundRows, shell);
   const sidebar = useSidebarSheet();
   const selected = () => shellSidebarRowThreadId() === props.thread.id;
   const now = () => environmentMinute();
@@ -571,12 +570,7 @@ export function ThreadCard(props: {
   };
   const connection = useRowConnection();
   const rowStatus = () =>
-    sidebarStatus(
-      props.thread,
-      shellSubagentRequests()[props.thread.id],
-      connection(),
-      shellBackgroundRows()[props.thread.id],
-    );
+    sidebarStatus(props.thread, shellSubagentRequests()[props.thread.id], connection());
   const status = () => {
     const held = shownStatus(rowStatus());
     return held === "done" && selected() ? null : held;
@@ -585,6 +579,7 @@ export function ThreadCard(props: {
   const quiet = () => !parked() && isAgentsTurn(rowStatus());
   const background = () =>
     !parked() && (status() === null || status() === "done") && onlyBackgroundRuns(props.thread);
+  const quietTitle = () => quiet() && (selected() || !repliedOverWork(props.thread));
   const pressure = () =>
     connection() === "connected"
       ? pressureNote(environmentState().Replica.Config?.hostPressure, props.thread.id)
@@ -641,7 +636,8 @@ export function ThreadCard(props: {
     <Switch
       fallback={
         <span
-          class={`line-clamp-2 min-w-0 flex-1 text-[0.875rem] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground ${MARK}`}
+          class={`line-clamp-2 min-w-0 flex-1 text-[0.875rem] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal data-muted:font-normal data-muted:text-sidebar-muted-foreground ${MARK}`}
+          data-muted={quietTitle() ? "" : undefined}
         >
           <Show when={props.search} fallback={props.thread.title}>
             {(search) => <Highlighted text={props.thread.title} ranges={search().ranges} />}
